@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["esnext"],
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "module": "CommonJS",
+    "jsx": "react",
+    "jsxFactory": "createElement",
+    "jsxFragmentFactory": "Fragment",
+    "paths": { "scripting": ["./dts/scripting.d.ts"] }
+  },
+  "include": ["./dts/*.d.ts", "app"],
+  "exclude": ["./dts/scripting.d.ts"]
+}

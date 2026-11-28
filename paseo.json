@@ -1,0 +1,17 @@
+{
+  "worktree": {
+    "setup": ["pnpm install"]
+  },
+  "scripts": {
+    "dev": {
+      "type": "service",
+      "command": "pnpm dev"
+    },
+    "typecheck": {
+      "command": "pnpm typecheck"
+    },
+    "package": {
+      "command": "pnpm package"
+    }
+  }
+}
