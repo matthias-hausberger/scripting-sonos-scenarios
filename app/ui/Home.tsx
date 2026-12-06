@@ -1,145 +1,132 @@
-import { Button, HStack, Image, List, Navigation, NavigationLink, NavigationStack, Picker, Script, Section, Spacer, Text, VStack, useEffect } from "scripting"
-import { STRATEGY_LABELS, playPreset } from "../lib/play"
-import { deletePreset, newId, speakerName, updateSettings, useStore } from "../lib/store"
-import { PlayStrategy, Preset } from "../lib/types"
-import { BusyRow, useBusy, useToast } from "./common"
-import { DebugScreen } from "./DebugScreen"
-import { PlaylistsScreen } from "./PlaylistsScreen"
-import { openSetupGuide } from "./SetupGuide"
-import { openPresetEditor } from "./PresetEditor"
-import { SpeakersScreen } from "./SpeakersScreen"
-import { SpotifyOnSonosScreen } from "./SpotifyOnSonosScreen"
-import { SpotifySettings } from "./SpotifySettings"
+import { Button, HStack, Image, List, Navigation, NavigationStack, Script, ScrollView, Section, Tab, TabView, Text, VStack, useEffect, useState } from "scripting"
+import { NO_SPEAKERS_HELP, scanSpeakers } from "../lib/play"
+import { markBootFinished, useStore } from "../lib/store"
+import { MediaRef } from "../lib/types"
+import { AddCard, MediaCard, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
+import { addMedia } from "./AddMedia"
+import { openMedia } from "./MediaSheet"
+import { MiniPlayer } from "./NowPlaying"
+import { PresetsTab } from "./PresetsTab"
+import { ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
+import { openSettings } from "./Settings"
+import { findPreset } from "../lib/store"
 
-function StatusRow({ ok, title, detail }: { ok: boolean; title: string; detail: string }) {
+function HomeTab() {
+  const s = useStore()
+  const { busy, run } = useBusy()
+  const { toast, show } = useToast()
+  const visible = s.speakers.filter((x) => !x.invisible)
+  const playlists = s.library.filter((m) => m.kind === "playlist")
+  const others = s.library.filter((m) => m.kind !== "playlist")
+
+  async function scan() {
+    await run("Looking for speakers", async (status) => {
+      const found = await scanSpeakers(false, status)
+      if (!found) await Dialog.alert({ title: "No speakers found", message: NO_SPEAKERS_HELP })
+      else show(`${found.length} speakers found`)
+    })
+  }
+
+  async function add() {
+    const added = await addMedia()
+    if (added) show(`Saved “${added.name}”`)
+  }
+
   return (
-    <HStack>
-      <Image systemName={ok ? "checkmark.circle.fill" : "exclamationmark.circle"} foregroundStyle={ok ? "systemGreen" : "systemOrange"} />
-      <Text>{title}</Text>
-      <Spacer />
-      <Text foregroundStyle="secondaryLabel" lineLimit={1}>{detail}</Text>
-    </HStack>
+    <NavigationStack>
+      <ScrollView
+        navigationTitle="Home"
+        navigationBarTitleDisplayMode="large"
+        toast={toast}
+        toolbar={{
+          topBarLeading: <Button title="Close" systemImage="xmark" action={() => Script.exit()} />,
+          topBarTrailing: <Button title="Settings" systemImage="gearshape" action={() => openSettings()} />,
+        }}
+        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
+      >
+        <VStack alignment="leading" spacing={26} padding={{ vertical: 8 }}>
+          {busy ? <HStack padding={{ horizontal: 20 }}><BusyRow text={busy} /></HStack> : null}
+
+          {visible.length === 0 ? (
+            <VStack padding={{ horizontal: 20 }}>
+              <Prompt
+                icon="hifispeaker.2.fill"
+                title="Find your Sonos speakers"
+                text="Make sure your iPhone is on the same Wi-Fi as your speakers. iOS asks for Local Network access once."
+                primary={{ title: "Find speakers", action: scan }}
+              />
+            </VStack>
+          ) : null}
+
+          {s.library.length === 0 ? (
+            <VStack padding={{ horizontal: 20 }}>
+              <Prompt
+                icon="music.note.list"
+                title="Add your first playlist"
+                text="Open Spotify, copy the link of a playlist, album or song and paste it here."
+                primary={{ title: "Add from Spotify", action: add }}
+              />
+            </VStack>
+          ) : (
+            <Shelf title="Playlists">
+              {playlists.map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+              <AddCard label="Add playlist" onTap={add} />
+            </Shelf>
+          )}
+
+          {others.length ? (
+            <Shelf title="Albums & Songs">
+              {others.map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+              <AddCard label="Add album or song" onTap={add} />
+            </Shelf>
+          ) : null}
+
+          {s.scenarios.length ? (
+            <Shelf title="Scenarios">
+              {s.scenarios.map((sc) => (
+                <MediaCard key={sc.id} media={sc.media} title={sc.name} subtitle={findPreset(sc.presetId)?.name ?? "Missing preset"} onTap={() => openScenario(sc)} />
+              ))}
+              <AddCard label="New scenario" onTap={() => newScenario()} />
+            </Shelf>
+          ) : s.library.length > 0 ? (
+            <VStack padding={{ horizontal: 20 }}>
+              <Prompt
+                icon="play.square.stack.fill"
+                title="Create a scenario"
+                text="A scenario plays something on a preset (speakers and volumes). Shortcuts start scenarios."
+                primary={{ title: "New scenario", action: () => newScenario() }}
+              />
+            </VStack>
+          ) : null}
+        </VStack>
+      </ScrollView>
+    </NavigationStack>
   )
 }
 
 export function Home() {
   const s = useStore()
-  const dismiss = Navigation.useDismiss()
-  const { busy, run } = useBusy()
-  const { toast, show } = useToast()
-  const visibleSpeakers = s.speakers.filter((x) => !x.invisible)
-  const acc = s.settings.spotifyOnSonos
+  const [tab, setTab] = useState(0)
 
   useEffect(() => {
-    if (!s.settings.onboarded) openSetupGuide()
+    markBootFinished()
   }, [])
 
-  function newPreset() {
-    const preset: Preset = {
-      id: newId("p"),
-      name: "",
-      playlist: { uri: "", name: "" },
-      speakers: [],
-      exclusive: true,
-      volume: null,
-      shuffle: false,
-      strategy: s.settings.defaultStrategy,
-    }
-    openPresetEditor(preset, true)
-  }
-
   return (
-    <NavigationStack>
-      <List
-        navigationTitle={Script.name}
-        navigationBarTitleDisplayMode="large"
-        toast={toast}
-        toolbar={{
-          topBarLeading: <Button title="Close" systemImage="xmark" action={() => dismiss()} />,
-          topBarTrailing: <Button title="New preset" systemImage="plus" action={newPreset} />,
-        }}
-      >
-        <Section header={<Text>Setup</Text>}>
-          <Button title={s.settings.onboarded ? "Setup guide" : "Continue setup"} systemImage="list.bullet.clipboard" action={openSetupGuide} />
-          <NavigationLink destination={<SpotifySettings />}>
-            <StatusRow ok={s.spotifyConnected} title="Spotify login (optional)" detail={s.spotifyConnected ? "Connected" : "For search"} />
-          </NavigationLink>
-          <NavigationLink destination={<SpeakersScreen />}>
-            <StatusRow ok={visibleSpeakers.length > 0} title="Sonos speakers" detail={visibleSpeakers.length ? `${visibleSpeakers.length} found` : "Discover"} />
-          </NavigationLink>
-          <NavigationLink destination={<SpotifyOnSonosScreen />}>
-            <StatusRow ok={!!acc && !acc.source.startsWith("default")} title="Spotify on Sonos" detail={acc ? `sid ${acc.sid} · sn ${acc.sn}` : "Detect"} />
-          </NavigationLink>
-          <Picker
-            title="Default method"
-            pickerStyle="menu"
-            value={s.settings.defaultStrategy}
-            onChanged={(v: string) => updateSettings({ defaultStrategy: v as PlayStrategy })}
-          >
-            {(Object.keys(STRATEGY_LABELS) as PlayStrategy[]).map((k) => (
-              <Text key={k} tag={k}>{STRATEGY_LABELS[k]}</Text>
-            ))}
-          </Picker>
-        </Section>
-
-        <Section
-          header={<Text>Presets</Text>}
-          footer={<Text>A preset is a playlist plus speakers. Shortcuts start presets by name. Tap to edit, swipe left to play or delete.</Text>}
-        >
-          <BusyRow text={busy} />
-          {s.presets.length === 0 ? <Text foregroundStyle="secondaryLabel">No presets yet.</Text> : null}
-          {s.presets.map((p) => (
-            <Button
-              key={p.id}
-              action={() => openPresetEditor(p, false)}
-              trailingSwipeActions={{
-                allowsFullSwipe: false,
-                actions: [
-                  <Button
-                    title="Delete"
-                    systemImage="trash"
-                    role="destructive"
-                    action={async () => {
-                      if (await Dialog.confirm({ title: `Delete “${p.name}”?`, message: "Shortcuts using this name will stop working." })) deletePreset(p.id)
-                    }}
-                  />,
-                  <Button
-                    title="Play"
-                    systemImage="play.fill"
-                    tint="systemGreen"
-                    action={() => run(`Play ${p.name}`, async (status) => show(await playPreset(p, { onStatus: status })))}
-                  />,
-                ],
-              }}
-            >
-              <HStack>
-                <VStack alignment="leading">
-                  <Text foregroundStyle="label">{p.name}</Text>
-                  <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>
-                    {`${p.playlist.name} → ${p.speakers.map(speakerName).join(" + ") || "no speaker"}`}
-                  </Text>
-                </VStack>
-                <Spacer />
-                <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
-              </HStack>
-            </Button>
-          ))}
-          <Button title="New preset" systemImage="plus" action={newPreset} />
-        </Section>
-
-        <Section header={<Text>Browse</Text>}>
-          <NavigationLink destination={<PlaylistsScreen />}>
-            <HStack><Text>Playlists</Text><Spacer /><Text foregroundStyle="secondaryLabel">{`${s.playlists.length} saved`}</Text></HStack>
-          </NavigationLink>
-          <NavigationLink destination={<DebugScreen />}>
-            <HStack>
-              <Text>Debug</Text>
-              <Spacer />
-              <Text foregroundStyle="secondaryLabel">{s.settings.debug ? "Verbose" : "Normal"}</Text>
-            </HStack>
-          </NavigationLink>
-        </Section>
-      </List>
-    </NavigationStack>
+    <TabView tabIndex={tab} onTabIndexChanged={setTab}>
+      <Tab title="Home" systemImage="house" value={0}>
+        <HomeTab />
+      </Tab>
+      <Tab title="Presets" systemImage="hifispeaker.2" value={1}>
+        <NavigationStack>
+          <PresetsTab />
+        </NavigationStack>
+      </Tab>
+      <Tab title="Scenarios" systemImage="play.square.stack" value={2}>
+        <NavigationStack>
+          <ScenariosTab />
+        </NavigationStack>
+      </Tab>
+    </TabView>
   )
 }

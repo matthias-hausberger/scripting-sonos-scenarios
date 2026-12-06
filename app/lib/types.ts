@@ -40,26 +40,54 @@ export interface SpotifyOnSonos {
   source: string
 }
 
-export type PlayStrategy = "sonos-queue" | "sonos-favorite" | "spotify-connect"
+export type PlayStrategy = "sonos-queue" | "spotify-connect"
 
-export interface PlaylistRef {
-  uri: string
-  name: string
-  owner?: string
-  imageUrl?: string
+export type MediaKind = "playlist" | "album" | "track"
+
+/** A Spotify account linked in the Sonos household (`sn` is Sonos' serial number for it). */
+export interface SpotifyAccountInfo {
+  sn: string
+  label: string
 }
 
+/** A saved Spotify item (playlist, album or song). */
+export interface MediaRef {
+  uri: string
+  name: string
+  kind: MediaKind
+  /** Owner (playlists) or other secondary line. */
+  owner?: string
+  imageUrl?: string
+  /** `sn` of the Spotify account that played this item last; tried first next time. */
+  account?: string
+}
+
+export interface PresetMember {
+  uuid: string
+  /** 0–100, null leaves the speaker's volume untouched. */
+  volume: number | null
+}
+
+/** Where to play: speakers (the first becomes the group coordinator) and their volumes. */
 export interface Preset {
   id: string
   name: string
-  playlist: PlaylistRef
-  /** Speaker UUIDs; the first one becomes the group coordinator. */
-  speakers: string[]
-  /** Remove other speakers from the coordinator's group before playing. */
-  exclusive: boolean
-  volume: number | null
+  members: PresetMember[]
+  /** `sn` of the Spotify account to try first; unset means automatic (the first account, then the others). */
+  spotifyAccount?: string
+}
+
+/** What to play where: a preset plus a Spotify item. */
+export interface Scenario {
+  id: string
+  name: string
+  presetId: string
+  media: MediaRef
   shuffle: boolean
-  strategy: PlayStrategy
+  /** Repeat the playlist, album or song. */
+  loop: boolean
+  /** Pause all speakers that are not part of the preset and take them out of its group. */
+  pauseOthers: boolean
 }
 
 export interface Settings {
@@ -68,7 +96,26 @@ export interface Settings {
   spotifyRedirectUri: string
   sonosManualIps: string[]
   spotifyOnSonos: SpotifyOnSonos | null
-  defaultStrategy: PlayStrategy
+  /** Spotify accounts found in the Sonos household (refreshed when playing). */
+  spotifyAccounts: SpotifyAccountInfo[]
+  /** Optional: fall back to Spotify Connect (needs Spotify login) when the local Sonos route fails. */
+  spotifyConnectFallback: boolean
+  /** Start the Now Playing Live Activity automatically when a scenario or item starts playing. */
+  liveActivityOnPlay: boolean
+  /** iCloud link of the Shortcut template (optional); offered in the scenario menu and the guide. */
+  shortcutTemplateUrl: string
+}
+
+export interface NowPlaying {
+  coordinatorUuid: string
+  coordinatorName: string
+  state: string
+  title: string
+  artist: string
+  album: string
+  imageUrl?: string
+  /** Visible speakers in the playing group with their current volume. */
+  members: { uuid: string; name: string; ip: string; volume: number }[]
 }
 
 export interface SpotifyPlaylist {

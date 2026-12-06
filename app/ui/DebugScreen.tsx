@@ -3,9 +3,10 @@ import { clearLog, errorMessage, exportLog, formatEntry, getLog, logger } from "
 import { knownIps } from "../lib/play"
 import * as sonos from "../lib/sonos"
 import * as spotify from "../lib/spotify"
-import { setFavorites, setSpeakers, updateSettings, useStore } from "../lib/store"
+import { resetAll, setFavorites, setSpeakers, updateSettings, useStore } from "../lib/store"
 import { LogLevel } from "../lib/types"
 import { BusyRow, KeyValue, copy, useBusy, useLogVersion, useToast } from "./common"
+import { DiagnosticsScreen } from "./Diagnostics"
 
 const log = logger("diag")
 
@@ -20,67 +21,6 @@ export function DebugScreen() {
   const s = useStore()
   const { busy, run } = useBusy()
   const { toast, show } = useToast()
-  const [summary, setSummary] = useState<string[]>([])
-
-  async function diagnose() {
-    await run("Diagnostics", async (status) => {
-      const lines: string[] = []
-      const step = async (name: string, fn: () => Promise<string>) => {
-        status(name)
-        try {
-          const r = await fn()
-          lines.push(`✓ ${name}: ${r}`)
-          log.info(`✓ ${name}: ${r}`)
-        } catch (e) {
-          lines.push(`✕ ${name}: ${errorMessage(e)}`)
-          log.error(`✕ ${name}`, e)
-        }
-        setSummary([...lines])
-      }
-
-      await step("Environment", async () => {
-        log.info("Environment", { script: Script.name, env: Script.env, device: Device.model, system: `${Device.systemName} ${Device.systemVersion}`, interfaces: Device.networkInterfaces() })
-        const ip = sonos.localIPv4()
-        return ip ? `${ip.address} on ${ip.iface}` : "no Wi-Fi IPv4 address"
-      })
-      await step("Bonjour", async () => {
-        if (typeof Bonjour === "undefined") return "API not available"
-        const types = Bonjour.supportedServiceTypes
-        log.info("Bonjour supported service types", types)
-        return types.some((t) => t.startsWith("_sonos._tcp")) ? "_sonos._tcp supported" : `_sonos._tcp not supported (${types.length} types)`
-      })
-      let speakerIp: string | null = null
-      await step("Sonos topology", async () => {
-        const r = await sonos.discover(knownIps(), status)
-        if (!r) throw new Error("no speaker found")
-        setSpeakers(r.speakers)
-        speakerIp = r.via
-        return `${r.speakers.filter((x) => !x.invisible).length} speakers via ${r.method} (${r.via})`
-      })
-      if (speakerIp) {
-        const ip: string = speakerIp
-        await step("Spotify service id", async () => (await sonos.spotifyServiceId(ip)) ?? "not found")
-        await step("Spotify account on Sonos", async () => {
-          const { found, favorites } = await sonos.detectSpotifyAccount(ip)
-          setFavorites(favorites)
-          if (found.length && (!s.settings.spotifyOnSonos || s.settings.spotifyOnSonos.source.startsWith("default"))) updateSettings({ spotifyOnSonos: found[0] })
-          return found.length ? found.map((f) => `sid ${f.sid} sn ${f.sn} ${f.serviceType} (${f.source})`).join("; ") : `none in ${favorites.length} favorites / now playing`
-        })
-      }
-      await step("Spotify login", async () => {
-        if (!spotify.getClientId()) return "no Client ID"
-        if (!spotify.isConnected()) return "not logged in"
-        const me = await spotify.getMe()
-        return `${me.display_name ?? ""} (${me.id})`
-      })
-      if (spotify.isConnected()) {
-        await step("Spotify Connect devices", async () => {
-          const d = await spotify.devices()
-          return d.length ? d.map((x) => `${x.name}${x.is_restricted ? " (restricted)" : ""}`).join(", ") : "none visible"
-        })
-      }
-    })
-  }
 
   return (
     <List navigationTitle="Debug" navigationBarTitleDisplayMode="inline" toast={toast}>
@@ -88,12 +28,10 @@ export function DebugScreen() {
         <Toggle title="Debug mode (verbose log)" value={s.settings.debug} onChanged={(v: boolean) => updateSettings({ debug: v })} />
       </Section>
 
-      <Section header={<Text>Diagnostics</Text>} footer={<Text>Runs every check in order and logs the details. Share the log afterwards.</Text>}>
-        <BusyRow text={busy} />
-        <Button title="Run full diagnostics" systemImage="stethoscope" action={diagnose} />
-        {summary.map((line, i) => (
-          <Text key={String(i)} font="caption" foregroundStyle={line.startsWith("✓") ? "systemGreen" : "systemRed"}>{line}</Text>
-        ))}
+      <Section header={<Text>Diagnostics</Text>} footer={<Text>Scans everything and creates one file you can share to find out what is wrong.</Text>}>
+        <NavigationLink destination={<DiagnosticsScreen />}>
+          <Text>Report a problem (full diagnosis)</Text>
+        </NavigationLink>
       </Section>
 
       <Section header={<Text>Tools</Text>}>
@@ -104,6 +42,21 @@ export function DebugScreen() {
         <NavigationLink destination={<SpotifyConsole />}><Text>Spotify API console</Text></NavigationLink>
         <Button title="Copy log" systemImage="doc.on.doc" action={async () => { await copy(exportLog()); show("Log copied") }} />
         <Button title="Share log" systemImage="square.and.arrow.up" action={() => ShareSheet.present([exportLog()])} />
+      </Section>
+
+      <Section header={<Text>Danger zone</Text>} footer={<Text>Deletes everything this script stored: library, presets, scenarios, speakers, settings and the Spotify login. The app then starts like on the first launch.</Text>}>
+        <Button
+          title="Reset all data"
+          systemImage="trash"
+          role="destructive"
+          action={async () => {
+            if (!(await Dialog.confirm({ title: "Reset all data?", message: "This cannot be undone." }))) return
+            spotify.forgetClientId()
+            resetAll()
+            clearLog()
+            show("Everything was reset")
+          }}
+        />
       </Section>
     </List>
   )

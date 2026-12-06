@@ -4,7 +4,7 @@
 // intercepts the redirect before it loads. If that fails, the user can paste the URL.
 
 import { errorMessage, logger } from "./log"
-import { PlaylistRef, SpotifyDevice, SpotifyPlaylist } from "./types"
+import { MediaKind, MediaRef, SpotifyDevice, SpotifyPlaylist } from "./types"
 
 const log = logger("spotify")
 
@@ -281,21 +281,33 @@ export async function devices(): Promise<SpotifyDevice[]> {
   return res.devices
 }
 
-export async function playOnDevice(deviceId: string, contextUri: string, shuffle: boolean) {
-  await api("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, { context_uri: contextUri })
+export async function playOnDevice(deviceId: string, uri: string, shuffle: boolean, loop = false) {
+  const body = uri.startsWith("spotify:track:") ? { uris: [uri] } : { context_uri: uri }
+  await api("PUT", `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, body)
   try {
     await api("PUT", `/me/player/shuffle?state=${shuffle}&device_id=${encodeURIComponent(deviceId)}`)
   } catch (e) {
     log.warn("Setting shuffle via Spotify failed", errorMessage(e))
   }
+  try {
+    const repeat = loop ? (uri.startsWith("spotify:track:") ? "track" : "context") : "off"
+    await api("PUT", `/me/player/repeat?state=${repeat}&device_id=${encodeURIComponent(deviceId)}`)
+  } catch (e) {
+    log.warn("Setting repeat via Spotify failed", errorMessage(e))
+  }
 }
 
-/** Finds spotify:playlist:/album: URIs or open.spotify.com links anywhere in the text, or a bare ID. */
-export function parsePlaylistInput(input: string): string | null {
+export function kindOf(uri: string): MediaKind {
+  const k = uri.split(":")[1]
+  return k === "album" || k === "track" ? k : "playlist"
+}
+
+/** Finds spotify:playlist:/album:/track: URIs or open.spotify.com links anywhere in the text, or a bare playlist ID. */
+export function parseMediaInput(input: string): string | null {
   const text = input.trim()
-  const uri = /spotify:(playlist|album):([A-Za-z0-9]{10,})/.exec(text)
+  const uri = /spotify:(playlist|album|track):([A-Za-z0-9]{10,})/.exec(text)
   if (uri) return `spotify:${uri[1]}:${uri[2]}`
-  const link = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album)\/([A-Za-z0-9]{10,})/.exec(text)
+  const link = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album|track)\/([A-Za-z0-9]{10,})/.exec(text)
   if (link) return `spotify:${link[1]}:${link[2]}`
   if (/^[A-Za-z0-9]{22}$/.test(text)) return `spotify:playlist:${text}`
   return null
@@ -303,15 +315,15 @@ export function parsePlaylistInput(input: string): string | null {
 
 const SHORT_LINK = /https?:\/\/(?:spotify\.link|spoti\.fi)\/[A-Za-z0-9]+/
 
-/** Like parsePlaylistInput, but also follows spotify.link / spoti.fi short links. */
-export async function resolvePlaylistInput(input: string): Promise<string | null> {
-  const direct = parsePlaylistInput(input)
+/** Like parseMediaInput, but also follows spotify.link / spoti.fi short links. */
+export async function resolveMediaInput(input: string): Promise<string | null> {
+  const direct = parseMediaInput(input)
   if (direct) return direct
   const short = SHORT_LINK.exec(input)?.[0]
   if (!short) return null
   try {
     const res = await fetch(short, { timeout: 10 })
-    const found = parsePlaylistInput(res.url) ?? parsePlaylistInput(await res.text())
+    const found = parseMediaInput(res.url) ?? parseMediaInput(await res.text())
     log.info(`Short link ${short} → ${found ?? "nothing"}`, { finalUrl: res.url })
     return found
   } catch (e) {
@@ -343,18 +355,28 @@ export async function publicInfo(uri: string): Promise<{ name: string; imageUrl?
   }
 }
 
-/** Turns any shared text/link into a playlist reference with the best available name. */
-export async function playlistFromInput(input: string): Promise<PlaylistRef | null> {
-  const uri = await resolvePlaylistInput(input)
+const FALLBACK_NAMES: Record<MediaKind, string> = { playlist: "Spotify playlist", album: "Spotify album", track: "Spotify song" }
+
+/** Turns any shared text/link into a media reference with the best available name and cover. */
+export async function mediaFromInput(input: string): Promise<MediaRef | null> {
+  const uri = await resolveMediaInput(input)
   if (!uri) return null
-  if (isConnected() && uri.startsWith("spotify:playlist:")) {
+  const kind = kindOf(uri)
+  const id = uri.split(":")[2]
+  if (isConnected()) {
     try {
-      const p = await getPlaylist(uri.split(":")[2])
-      return { uri, name: p.name, owner: p.owner, imageUrl: p.imageUrl }
+      if (kind === "playlist") {
+        const p = await getPlaylist(id)
+        return { uri, kind, name: p.name, owner: p.owner, imageUrl: p.imageUrl }
+      }
+      const res = await api<any>("GET", `/${kind}s/${id}`)
+      const artists = (res.artists ?? []).map((a: any) => a.name).join(", ")
+      const images = res.images ?? res.album?.images ?? []
+      return { uri, kind, name: res.name, owner: artists || undefined, imageUrl: images[0]?.url }
     } catch (e) {
       log.debug("Web API lookup failed, trying oEmbed", errorMessage(e))
     }
   }
   const info = await publicInfo(uri)
-  return { uri, name: info?.name ?? (uri.startsWith("spotify:album:") ? "Spotify album" : "Spotify playlist"), imageUrl: info?.imageUrl }
+  return { uri, kind, name: info?.name ?? FALLBACK_NAMES[kind], imageUrl: info?.imageUrl }
 }

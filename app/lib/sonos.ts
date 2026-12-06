@@ -2,7 +2,7 @@
 // Sonos apps, SoCo and node-sonos-http-api use. No account or key is needed.
 
 import { errorMessage, logger } from "./log"
-import { SonosFavorite, SonosSpeaker, SpotifyOnSonos } from "./types"
+import { SonosFavorite, SonosSpeaker, SpotifyAccountInfo, SpotifyOnSonos } from "./types"
 import { allTags, escapeXml, parseAttrs, tagText } from "./xml"
 
 const log = logger("sonos")
@@ -455,6 +455,38 @@ export async function detectSpotifyAccount(ip: string): Promise<{ found: Spotify
   return { found, favorites }
 }
 
+/** Spotify accounts linked in the household, from the speaker's /status/accounts page (sorted by serial number). */
+export async function listSpotifyAccounts(ip: string, serviceType: string): Promise<SpotifyAccountInfo[]> {
+  const res = await fetch(`http://${ip}:1400/status/accounts`, { timeout: 6, allowInsecureRequest: true })
+  const xml = await res.text()
+  if (!res.ok) throw new SonosError(`/status/accounts on ${ip}: HTTP ${res.status}`)
+  const out: SpotifyAccountInfo[] = []
+  for (const a of allTags(xml, "Account")) {
+    if (a.attrs.Type !== serviceType || a.attrs.Deleted === "1" || !a.attrs.SerialNum) continue
+    const name = tagText(a.inner, "UN") ?? ""
+    out.push({ sn: a.attrs.SerialNum, label: `Account ${a.attrs.SerialNum}${name && name.length <= 32 ? ` · ${name}` : ""}` })
+  }
+  out.sort((x, y) => Number(x.sn) - Number(y.sn))
+  log.info(`Spotify accounts on Sonos: ${out.length}`, out)
+  return out
+}
+
+/**
+ * Finds the Spotify account values for queueing without user input: any Spotify item in favorites or now
+ * playing, otherwise the service id from Sonos itself with serial number 1 (the first linked account).
+ */
+export async function resolveSpotifyAccount(ip: string): Promise<SpotifyOnSonos> {
+  const { found } = await detectSpotifyAccount(ip)
+  if (found.length) return found[0]
+  try {
+    const sid = await spotifyServiceId(ip)
+    if (sid) return { sid, sn: "1", serviceType: String(Number(sid) * 256 + 7), source: "guessed (sid from Sonos, sn 1)" }
+  } catch (e) {
+    log.warn("Reading the Spotify service id failed", errorMessage(e))
+  }
+  return DEFAULT_SPOTIFY
+}
+
 /** Service id Sonos assigns to Spotify, from the list of available music services. */
 export async function spotifyServiceId(ip: string): Promise<string | null> {
   const xml = await soap(ip, "MusicServices", "ListAvailableServices", [], 15)
@@ -472,18 +504,19 @@ export async function spotifyServiceId(ip: string): Promise<string | null> {
   return null
 }
 
-const SPOTIFY_KINDS: Record<string, { prefix: string; itemPrefix: string; cls: string; parent: string }> = {
-  playlist: { prefix: "1006206c", itemPrefix: "1006206c", cls: "object.container.playlistContainer", parent: "10fe2664playlists" },
-  album: { prefix: "1004206c", itemPrefix: "0004206c", cls: "object.container.album.musicAlbum", parent: "" },
+const SPOTIFY_KINDS: Record<string, { scheme: string; prefix: string; itemPrefix: string; cls: string; parent: string; flags: string }> = {
+  playlist: { scheme: "x-rincon-cpcontainer", prefix: "1006206c", itemPrefix: "1006206c", cls: "object.container.playlistContainer", parent: "10fe2664playlists", flags: "8300" },
+  album: { scheme: "x-rincon-cpcontainer", prefix: "1004206c", itemPrefix: "0004206c", cls: "object.container.album.musicAlbum", parent: "", flags: "8300" },
+  track: { scheme: "x-sonos-spotify", prefix: "", itemPrefix: "00032020", cls: "object.item.audioItem.musicTrack", parent: "", flags: "8224" },
 }
 
-/** Builds the queue URI and DIDL metadata Sonos expects for a Spotify playlist or album. */
+/** Builds the queue URI and DIDL metadata Sonos expects for a Spotify playlist, album or song. */
 export function spotifyQueueItem(spotifyUri: string, title: string, acc: SpotifyOnSonos): { uri: string; metadata: string } {
   const kind = spotifyUri.split(":")[1]
   const def = SPOTIFY_KINDS[kind]
-  if (!def) throw new SonosError(`Unsupported Spotify URI type “${kind}” (use a playlist or album)`)
+  if (!def) throw new SonosError(`Unsupported Spotify URI type “${kind}” (use a playlist, album or song)`)
   const enc = spotifyUri.replace(/:/g, "%3a")
-  const uri = `x-rincon-cpcontainer:${def.prefix}${enc}?sid=${acc.sid}&flags=8300&sn=${acc.sn}`
+  const uri = `${def.scheme}:${def.prefix}${enc}?sid=${acc.sid}&flags=${def.flags}&sn=${acc.sn}`
   const metadata =
     `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ` +
     `xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">` +
@@ -495,13 +528,14 @@ export function spotifyQueueItem(spotifyUri: string, title: string, acc: Spotify
 }
 
 /** Replaces the coordinator's queue with `uri` and starts playing it. */
-export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: string, metadata: string, shuffle: boolean) {
+export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: string, metadata: string, shuffle: boolean, loop = false) {
   const ip = coordinator.ip
   await removeAllTracksFromQueue(ip)
   const added = await addURIToQueue(ip, uri, metadata)
   log.info(`Queued ${added.added} track(s) on ${coordinator.name}`)
+  if (added.added === 0) throw new SonosError("Sonos queued no tracks (this Spotify account cannot access the item)")
   await setAVTransportURI(ip, `x-rincon-queue:${coordinator.uuid}#0`)
-  await setPlayMode(ip, shuffle ? "SHUFFLE_NOREPEAT" : "NORMAL")
+  await setPlayMode(ip, shuffle ? (loop ? "SHUFFLE" : "SHUFFLE_NOREPEAT") : loop ? "REPEAT_ALL" : "NORMAL")
   if (!shuffle) {
     try {
       await seekTrack(ip, 1)
@@ -512,8 +546,31 @@ export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: stri
   await play(ip)
 }
 
-export async function playFavorite(coordinator: SonosSpeaker, fav: SonosFavorite, shuffle: boolean) {
-  if (fav.isContainer) return playContainerViaQueue(coordinator, fav.uri, fav.metadata, shuffle)
-  await setAVTransportURI(coordinator.ip, fav.uri, fav.metadata)
-  await play(coordinator.ip)
+// ---------------------------------------------------------------- now playing
+
+export interface TrackInfo {
+  title: string
+  artist: string
+  album: string
+  imageUrl?: string
+}
+
+/** Current track of a coordinator, parsed from GetPositionInfo. */
+export async function getTrackInfo(ip: string): Promise<TrackInfo> {
+  const pos = await getPositionInfo(ip)
+  const art = tagText(pos.metadata, "albumArtURI")
+  const imageUrl = art ? (art.startsWith("http") ? art : `http://${ip}:1400${art}`) : undefined
+  return {
+    title: tagText(pos.metadata, "title") ?? "",
+    artist: tagText(pos.metadata, "creator") ?? "",
+    album: tagText(pos.metadata, "album") ?? "",
+    imageUrl,
+  }
+}
+
+/** Adds `delta` to a speaker's volume (clamped to 0–100) and returns the new value. */
+export async function changeVolume(ip: string, delta: number): Promise<number> {
+  const next = Math.max(0, Math.min(100, (await getVolume(ip)) + delta))
+  await setVolume(ip, next)
+  return next
 }

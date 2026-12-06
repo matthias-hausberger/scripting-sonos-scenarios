@@ -119,6 +119,24 @@ export function SpotifyOnSonosScreen() {
         <Button title="Probe sn with a playlist (clears queue)" systemImage="testtube.2" action={probe} />
       </Section>
 
+      <Section header={<Text>{`Accounts (${s.settings.spotifyAccounts.length})`}</Text>} footer={<Text>Playing tries the first account and switches to the next if an item cannot be played. A preset can pick an account.</Text>}>
+        {s.settings.spotifyAccounts.map((a) => (
+          <Text key={a.sn}>{a.label}</Text>
+        ))}
+        <Button
+          title="Refresh accounts"
+          systemImage="arrow.clockwise"
+          action={() =>
+            run("Reading accounts", async () => {
+              if (!speaker) throw new Error("Discover speakers first.")
+              const found = await sonos.listSpotifyAccounts(speaker.ip, (current ?? sonos.DEFAULT_SPOTIFY).serviceType)
+              updateSettings({ spotifyAccounts: found })
+              show(`${found.length} account${found.length === 1 ? "" : "s"} found`)
+            })
+          }
+        />
+      </Section>
+
       {candidates.length ? (
         <Section header={<Text>Candidates</Text>}>
           {candidates.map((c, i) => (

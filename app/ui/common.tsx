@@ -1,5 +1,6 @@
-import { HStack, ProgressView, Spacer, Text, useEffect, useState } from "scripting"
+import { Button, HStack, Image, Navigation, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
+import { MediaKind, MediaRef } from "../lib/types"
 
 export function useToast() {
   const [visible, setVisible] = useState(false)
@@ -63,4 +64,110 @@ export function useLogVersion(): number {
   const [version, setVersion] = useState(getLog().length)
   useEffect(() => subscribeLog(() => setVersion((v) => v + 1)), [])
   return version
+}
+
+export const KIND_LABEL: Record<MediaKind, string> = { playlist: "Playlist", album: "Album", track: "Song" }
+
+/** Square cover with a music-note placeholder. */
+export function Cover({ url, size = 44, radius = 8 }: { url?: string; size?: number; radius?: number }) {
+  const placeholder = (
+    <Image
+      systemName="music.note"
+      foregroundStyle="tertiaryLabel"
+      frame={{ width: size, height: size }}
+      background="secondarySystemFill"
+      clipShape={{ type: "rect", cornerRadius: radius }}
+    />
+  )
+  if (!url) return placeholder
+  return (
+    <Image
+      imageUrl={url}
+      resizable
+      scaleToFill
+      placeholder={placeholder}
+      frame={{ width: size, height: size }}
+      clipShape={{ type: "rect", cornerRadius: radius }}
+    />
+  )
+}
+
+/** Large tappable card for horizontal rows (Sonos home style). */
+export function MediaCard({ media, title, subtitle, onTap, size = 150 }: { media: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number }) {
+  return (
+    <Button action={onTap} buttonStyle="plain">
+      <VStack alignment="leading" spacing={6} frame={{ width: size }}>
+        <Cover url={media.imageUrl} size={size} radius={14} />
+        <Text font="subheadline" fontWeight="semibold" lineLimit={1} foregroundStyle="label">{title ?? media.name}</Text>
+        <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel">{subtitle ?? KIND_LABEL[media.kind]}</Text>
+      </VStack>
+    </Button>
+  )
+}
+
+/** The round “+” at the end of a row. */
+export function AddCard({ label, onTap, size = 150 }: { label: string; onTap: () => void; size?: number }) {
+  return (
+    <Button action={onTap} buttonStyle="plain">
+      <VStack alignment="leading" spacing={6} frame={{ width: size }}>
+        <Image
+          systemName="plus"
+          font={28}
+          foregroundStyle="secondaryLabel"
+          frame={{ width: size, height: size }}
+          background="tertiarySystemFill"
+          clipShape={{ type: "rect", cornerRadius: 14 }}
+        />
+        <Text font="subheadline" fontWeight="semibold" lineLimit={1} foregroundStyle="label">{label}</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel"> </Text>
+      </VStack>
+    </Button>
+  )
+}
+
+/** Row title plus a horizontally scrolling strip. */
+export function Shelf({ title, children }: { title: string; children: any }) {
+  return (
+    <VStack alignment="leading" spacing={10}>
+      <Text font="title2" fontWeight="bold" padding={{ horizontal: 20 }}>{title}</Text>
+      <ScrollView axes="horizontal" scrollIndicator="hidden">
+        <HStack alignment="top" spacing={14} padding={{ horizontal: 20 }}>
+          {children}
+        </HStack>
+      </ScrollView>
+    </VStack>
+  )
+}
+
+/** Empty-state prompt with an icon, text and up to two buttons. */
+export function Prompt({
+  icon,
+  title,
+  text,
+  primary,
+  secondary,
+}: {
+  icon: string
+  title: string
+  text: string
+  primary?: { title: string; action: () => void }
+  secondary?: { title: string; action: () => void }
+}) {
+  return (
+    <VStack spacing={12} padding={24} frame={{ maxWidth: "infinity" }} background={{ style: "secondarySystemGroupedBackground", shape: { type: "rect", cornerRadius: 20 } }}>
+      <Image systemName={icon} font={34} foregroundStyle="systemGreen" />
+      <Text font="title3" fontWeight="bold" multilineTextAlignment="center">{title}</Text>
+      <Text foregroundStyle="secondaryLabel" multilineTextAlignment="center">{text}</Text>
+      {primary ? <Button title={primary.title} action={primary.action} buttonStyle="borderedProminent" tint="systemGreen" /> : null}
+      {secondary ? <Button title={secondary.title} action={secondary.action} /> : null}
+    </VStack>
+  )
+}
+
+/** Presents a view as a sheet and resolves when it is dismissed. */
+export function presentSheet<T = void>(element: any, fullScreen = false): Promise<T | undefined> {
+  return Navigation.present<T>({
+    element: <NavigationStack>{element}</NavigationStack>,
+    modalPresentationStyle: fullScreen ? "fullScreen" : "pageSheet",
+  }) as Promise<T | undefined>
 }
