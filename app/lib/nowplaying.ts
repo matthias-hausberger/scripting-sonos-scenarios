@@ -1,4 +1,4 @@
-import { useEffect, useState } from "scripting"
+import { Widget, useEffect, useState } from "scripting"
 import { updateLiveActivity } from "./liveactivity"
 import { errorMessage, logger } from "./log"
 import { getNowPlaying } from "./play"
@@ -23,6 +23,10 @@ let timer: ReturnType<typeof setInterval> | null = null
 let inflight = false
 let failures = 0
 let holdUntil = 0
+let lastKey = ""
+let lastWidgetReload = 0
+
+const POLL_MS = 5000
 
 /** Pauses polling for a moment, e.g. while a volume slider is being dragged, so values do not jump back. */
 export function holdPolling(ms: number) {
@@ -38,19 +42,46 @@ export function setNowPlaying(np: NowPlaying | null) {
   emit()
 }
 
-export async function refreshNowPlaying() {
-  if (inflight || Date.now() < holdUntil) return
+/** Pushes changes to the Live Activity and the widgets (widgets at most every 15 s). */
+function pushOutputs(np: NowPlaying | null) {
+  const key = np ? `${np.coordinatorUuid}|${np.state}|${np.title}|${np.members.map((m) => m.volume).join(",")}` : "none"
+  if (key === lastKey) return
+  lastKey = key
+  updateLiveActivity(np)
+  const now = Date.now()
+  if (now - lastWidgetReload > 15000) {
+    lastWidgetReload = now
+    Widget.reloadAll()
+  }
+}
+
+export async function refreshNowPlaying(): Promise<NowPlaying | null> {
+  if (inflight || Date.now() < holdUntil) return current
   inflight = true
   try {
     const np = await getNowPlaying()
     cacheNowPlaying(np)
     setNowPlaying(np)
     failures = 0
-    updateLiveActivity(np)
+    pushOutputs(np)
   } catch (e) {
     if (failures++ === 0) log.debug("Now playing refresh failed", errorMessage(e))
   } finally {
     inflight = false
+  }
+  return current
+}
+
+function ensurePolling() {
+  if (timer) return
+  refreshNowPlaying()
+  timer = setInterval(refreshNowPlaying, POLL_MS)
+}
+
+function maybeStopPolling() {
+  if (listeners.size === 0 && timer) {
+    clearInterval(timer)
+    timer = null
   }
 }
 
@@ -60,16 +91,10 @@ export function useNowPlaying(): NowPlaying | null {
   useEffect(() => {
     const listener = () => setTick((t) => t + 1)
     listeners.add(listener)
-    if (listeners.size === 1) {
-      refreshNowPlaying()
-      timer = setInterval(refreshNowPlaying, 4000)
-    }
+    ensurePolling()
     return () => {
       listeners.delete(listener)
-      if (listeners.size === 0 && timer) {
-        clearInterval(timer)
-        timer = null
-      }
+      maybeStopPolling()
     }
   }, [])
   return current

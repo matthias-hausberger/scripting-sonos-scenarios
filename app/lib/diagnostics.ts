@@ -3,7 +3,8 @@
 
 import { Script } from "scripting"
 import { errorMessage, formatEntry, getLog, logger, setVerbose } from "./log"
-import { accountCandidates, knownIps, refreshTopology } from "./play"
+import { loadCover } from "./cover"
+import { accountCandidates, getNowPlaying, knownIps, refreshTopology } from "./play"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
 import { getState } from "./store"
@@ -145,6 +146,12 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
       return `${tstate}, volume ${volume}${track?.title ? `, track “${track.title}” by ${track.artist}` : ""}`
     })
   }
+  await step("Cover of the current song", async () => {
+    const np = await getNowPlaying()
+    if (!np) return "nothing is playing"
+    const img = loadCover(np.coverPath)
+    return `cover url: ${np.imageUrl ?? "none"}\nlocal file: ${np.coverPath ?? "none"}\ndecodes as image: ${img ? `yes (${img.width}x${img.height})` : "no"}\nshared folder: ${FileManager.appGroupDocumentsDirectory}`
+  })
   for (const preset of state.presets) {
     const missing = preset.members.filter((m) => !topology.some((t) => t.uuid === m.uuid))
     if (missing.length) {

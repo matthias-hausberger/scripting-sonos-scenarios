@@ -4,6 +4,7 @@ import { errorMessage, exportLog, logger } from "./lib/log"
 import * as spotify from "./lib/spotify"
 import { init, markBootStarted, resetAll, startedBadlyLastTime } from "./lib/store"
 import { Home } from "./ui/Home"
+import { importFromText } from "./ui/ImportScreen"
 
 const log = logger("app")
 
@@ -53,6 +54,17 @@ async function run() {
     }
     Script.exit()
     return
+  }
+
+  if (typeof params.import === "string") {
+    // Opened from a share link (AirDrop, Messages, QR): show what it contains, then continue to the app.
+    init(spotify.isConnected())
+    try {
+      if (!(await importFromText(params.import))) await Dialog.alert({ title: "Cannot import", message: "This link does not contain a Sonos Spotify share." })
+    } catch (e) {
+      log.error("Import link failed", e)
+      await Dialog.alert({ title: "Import failed", message: errorMessage(e) })
+    }
   }
 
   try {

@@ -265,6 +265,7 @@ export const play = (ip: string) => soap(ip, "AVTransport", "Play", [["InstanceI
 export const pause = (ip: string) => soap(ip, "AVTransport", "Pause", [["InstanceID", 0]])
 export const stop = (ip: string) => soap(ip, "AVTransport", "Stop", [["InstanceID", 0]])
 export const next = (ip: string) => soap(ip, "AVTransport", "Next", [["InstanceID", 0]])
+export const previous = (ip: string) => soap(ip, "AVTransport", "Previous", [["InstanceID", 0]])
 
 export async function getTransportState(ip: string): Promise<string> {
   const xml = await soap(ip, "AVTransport", "GetTransportInfo", [["InstanceID", 0]])

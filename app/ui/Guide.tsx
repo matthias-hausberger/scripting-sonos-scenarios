@@ -39,18 +39,29 @@ function Guide() {
             "Turn off “Open When Run” and “Show When Run” so the app stays closed while the scenario starts.",
           ]}
         />
-        <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “pause”, “toggle”, “next”, “volume_up” and “volume_down”.</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
         {s.settings.shortcutTemplateUrl ? (
           <Button title="Install Shortcut template" systemImage="square.and.arrow.down" action={() => Safari.openURL(s.settings.shortcutTemplateUrl)} />
         ) : null}
         <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL("shortcuts://")} />
       </Section>
-      <Section header={<Text>Widget and Live Activity</Text>} footer={<Text>Widgets cannot update every second; iOS refreshes them every few minutes and right after you press one of their buttons. For a live view use the Live Activity (Settings → Now playing).</Text>}>
+      <Section header={<Text>Widget and Live Activity</Text>} footer={<Text>The widget and the Live Activity show where music plays and give you previous, play/pause, next and volume buttons. They do not show the song: iOS does not let the script keep them current in the background.</Text>}>
         <Steps
           lines={[
             "Long-press the Home Screen → + → Scripting → pick a size → Add.",
             `Long-press the widget → Edit Widget → Script: “${Script.name}”.`,
-            "Parameter: leave empty for Now Playing (with play, next and volume buttons) or the scenario buttons when nothing plays. Type “scenarios” to always show scenario buttons, or a scenario name for a single button.",
+            "Parameter: leave empty for the playback buttons (scenario buttons when nothing plays). Type “scenarios” to always show scenario buttons, or a scenario name for a single button.",
+          ]}
+        />
+      </Section>
+
+      <Section header={<Text>Share scenarios with other phones</Text>} footer={<Text>Everything keeps its id. Importing a newer version later updates it; items you changed more recently stay.</Text>}>
+        <Steps
+          lines={[
+            "Open a scenario → Share scenario (AirDrop, Messages). The link contains the scenario, its preset and the item.",
+            "On the other phone open the link (it asks to open Scripting) and tap Import.",
+            "Or use Share as file and, on the other phone, share the file to Scripting. Turn on Files in the script’s Intent settings once.",
+            "Settings → Share my setup sends everything at once.",
           ]}
         />
       </Section>

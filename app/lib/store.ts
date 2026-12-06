@@ -81,6 +81,20 @@ export function init(spotifyConnected: boolean) {
     spotifyConnected,
   }
   setVerbose(state.settings.debug)
+  backfillStamps()
+}
+
+/** Items saved before sharing existed get a timestamp once, so they can be compared when imported elsewhere. */
+function backfillStamps() {
+  const now = Date.now()
+  if (state.presets.some((p) => p.updatedAt == null)) {
+    state = { ...state, presets: state.presets.map((p) => ({ ...p, updatedAt: p.updatedAt ?? now })) }
+    Storage.set(K.presets, state.presets)
+  }
+  if (state.scenarios.some((sc) => sc.updatedAt == null)) {
+    state = { ...state, scenarios: state.scenarios.map((sc) => ({ ...sc, updatedAt: sc.updatedAt ?? now })) }
+    Storage.set(K.scenarios, state.scenarios)
+  }
 }
 
 /** Deletes everything this script stored (settings, library, presets, scenarios, speakers). Spotify tokens are cleared by the caller. */
@@ -146,8 +160,10 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]
 }
 
-export function savePreset(preset: Preset) {
-  state = { ...state, presets: upsert(state.presets, preset) }
+/** Saves a preset. `stamp: false` keeps the given `updatedAt` (used when importing shared items). */
+export function savePreset(preset: Preset, stamp = true) {
+  const next = { ...preset, updatedAt: stamp ? Date.now() : preset.updatedAt ?? Date.now() }
+  state = { ...state, presets: upsert(state.presets, next) }
   persist(K.presets, state.presets)
   emit()
 }
@@ -160,8 +176,9 @@ export function deletePreset(id: string) {
   emit()
 }
 
-export function saveScenario(scenario: Scenario) {
-  state = { ...state, scenarios: upsert(state.scenarios, scenario) }
+export function saveScenario(scenario: Scenario, stamp = true) {
+  const next = { ...scenario, updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
+  state = { ...state, scenarios: upsert(state.scenarios, next) }
   persist(K.scenarios, state.scenarios)
   emit()
 }
@@ -201,8 +218,9 @@ export function speakerName(uuid: string): string {
   return state.speakers.find((s) => s.uuid === uuid)?.name ?? uuid
 }
 
+/** A globally unique id (UUID), so items can be shared between devices without clashes. */
 export function newId(prefix: string): string {
-  return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  return `${prefix}-${UUID.string().toLowerCase()}`
 }
 
 const BOOT_FLAG = "boot.pending"

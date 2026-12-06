@@ -1,3 +1,4 @@
+import { cacheCover } from "./cover"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
@@ -177,22 +178,34 @@ async function playViaConnect(coordinator: SonosSpeaker, media: MediaRef, shuffl
 
 // ---------------------------------------------------------------- now playing and transport
 
-/** The group that is playing (or was last used), with its current track and per-speaker volumes. */
-export async function getNowPlaying(): Promise<NowPlaying | null> {
+/**
+ * The group Now Playing shows: the one that is playing (preferring the one the app last used), or, with
+ * `uuid`, exactly the group that speaker belongs to, whatever its state. Controls act on this group only.
+ */
+export async function getNowPlaying(uuid?: string, withCover = true): Promise<NowPlaying | null> {
   const s = getState()
   const quick = await sonos.topologyFromAny([...new Set(knownIps())])
   const topology = quick?.speakers ?? s.speakers
   const coordinators = topology.filter((t) => t.coordinator === t.uuid || !t.coordinator).filter((t) => !t.invisible)
   if (coordinators.length === 0) return null
-  const states = await Promise.all(
-    coordinators.map(async (c) => ({ c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") })),
-  )
-  const playing = states.filter((x) => x.state === "PLAYING" || x.state === "TRANSITIONING")
-  const preferred = (list: typeof states) => list.find((x) => x.c.uuid === s.lastCoordinator) ?? list[0]
-  const pick = preferred(playing) ?? preferred(states.filter((x) => x.c.uuid === s.lastCoordinator && x.state === "PAUSED_PLAYBACK"))
+
+  let pick: { c: SonosSpeaker; state: string } | undefined
+  const wanted = uuid ? topology.find((t) => t.uuid === uuid) : undefined
+  if (uuid) {
+    const c = wanted ? topology.find((t) => t.uuid === (wanted.coordinator ?? wanted.uuid)) ?? wanted : undefined
+    if (!c) return null
+    pick = { c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") }
+  } else {
+    const states = await Promise.all(
+      coordinators.map(async (c) => ({ c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") })),
+    )
+    const playing = states.filter((x) => x.state === "PLAYING" || x.state === "TRANSITIONING")
+    const preferred = (list: typeof states) => list.find((x) => x.c.uuid === s.lastCoordinator) ?? list[0]
+    pick = preferred(playing) ?? preferred(states.filter((x) => x.c.uuid === s.lastCoordinator && x.state === "PAUSED_PLAYBACK"))
+  }
   if (!pick) return null
   const track = await sonos.getTrackInfo(pick.c.ip).catch(() => ({ title: "", artist: "", album: "", imageUrl: undefined }))
-  const group = topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === pick.c.uuid)
+  const group = topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === pick!.c.uuid)
   const members = await Promise.all(
     group.map(async (m) => ({ uuid: m.uuid, name: m.name, ip: m.ip, volume: await sonos.getVolume(m.ip).catch(() => 0) })),
   )
@@ -204,6 +217,7 @@ export async function getNowPlaying(): Promise<NowPlaying | null> {
     artist: track.artist,
     album: track.album,
     imageUrl: track.imageUrl,
+    coverPath: withCover ? await cacheCover(track.imageUrl) : undefined,
     members,
   }
 }
@@ -223,6 +237,11 @@ export async function togglePlayPause(np: NowPlaying): Promise<void> {
   else await sonos.play(ip)
 }
 
+export async function skipPrevious(np: NowPlaying): Promise<void> {
+  const ip = np.members.find((m) => m.uuid === np.coordinatorUuid)?.ip ?? np.members[0]?.ip
+  if (ip) await sonos.previous(ip)
+}
+
 export async function skipNext(np: NowPlaying): Promise<void> {
   const ip = np.members.find((m) => m.uuid === np.coordinatorUuid)?.ip ?? np.members[0]?.ip
   if (ip) await sonos.next(ip)
@@ -231,7 +250,7 @@ export async function skipNext(np: NowPlaying): Promise<void> {
 // ---------------------------------------------------------------- Shortcuts
 
 /** Handles the input a Shortcut passes: a scenario name, "list", or a JSON command. */
-export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown }> {
+export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown; played?: boolean }> {
   const s = getState()
   let cmd: Record<string, any>
   if (typeof input === "string") {
@@ -244,7 +263,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
       }
     } else if (text === "" || text.toLowerCase() === "list") {
       cmd = { action: "list" }
-    } else if (["pause", "stop", "next", "toggle", "volume_up", "volume_down"].includes(text.toLowerCase())) {
+    } else if (["pause", "stop", "next", "previous", "toggle", "volume_up", "volume_down"].includes(text.toLowerCase())) {
       cmd = { action: text.toLowerCase() }
     } else {
       cmd = { action: "play", scenario: text }
@@ -267,26 +286,41 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     const shuffle = typeof cmd.shuffle === "boolean" ? cmd.shuffle : scenario.shuffle
     const loop = typeof cmd.loop === "boolean" ? cmd.loop : scenario.loop
     const message = await playScenario({ ...scenario, shuffle, loop }, { allowScan: cmd.allowScan !== false })
-    return { ok: true, message }
+    return { ok: true, message, played: true }
   }
+  // Controls act on one group only; other groups that are playing keep playing.
+  const target = typeof cmd.coordinator === "string" ? cmd.coordinator : undefined
   if (action === "pause" || action === "stop") {
-    const topology = await refreshTopology(false)
-    for (const c of topology.filter((t) => !t.invisible && (t.coordinator === t.uuid || !t.coordinator))) {
-      try {
-        await sonos.pause(c.ip)
-      } catch (e) {
-        log.debug(`Pause on ${c.name} failed`, errorMessage(e))
+    if (cmd.all === true) {
+      const topology = await refreshTopology(false)
+      for (const c of topology.filter((t) => !t.invisible && (t.coordinator === t.uuid || !t.coordinator))) {
+        try {
+          await sonos.pause(c.ip)
+        } catch (e) {
+          log.debug(`Pause on ${c.name} failed`, errorMessage(e))
+        }
       }
+      return { ok: true, message: "Paused all speakers" }
     }
-    return { ok: true, message: "Paused all speakers" }
+    let uuid = target
+    if (cmd.scenario) {
+      const sc = findScenario(String(cmd.scenario))
+      uuid = sc ? findPreset(sc.presetId)?.members[0]?.uuid : undefined
+      if (!uuid) return { ok: false, message: `No scenario named “${cmd.scenario}”` }
+    }
+    const np = await getNowPlaying(uuid, false)
+    if (!np) return { ok: true, message: "Nothing is playing" }
+    await sonos.pause(np.members.find((m) => m.uuid === np.coordinatorUuid)?.ip ?? np.members[0].ip)
+    return { ok: true, message: `Paused ${np.coordinatorName}${np.members.length > 1 ? ` +${np.members.length - 1}` : ""}` }
   }
-  if (action === "next" || action === "toggle" || action === "volume_up" || action === "volume_down") {
-    const np = await getNowPlaying()
+  if (action === "next" || action === "previous" || action === "toggle" || action === "volume_up" || action === "volume_down") {
+    const np = await getNowPlaying(target, false)
     if (!np) return { ok: false, message: "Nothing is playing" }
     if (action === "next") await skipNext(np)
+    else if (action === "previous") await skipPrevious(np)
     else if (action === "toggle") await togglePlayPause(np)
     else await adjustVolume(np, action === "volume_up" ? VOLUME_STEP : -VOLUME_STEP)
     return { ok: true, message: `${action} on ${np.coordinatorName}` }
   }
-  return { ok: false, message: `Unknown action “${action}”. Use play, list, pause, toggle, next, volume_up or volume_down.` }
+  return { ok: false, message: `Unknown action “${action}”. Use play, list, pause, toggle, next, previous, volume_up or volume_down.` }
 }

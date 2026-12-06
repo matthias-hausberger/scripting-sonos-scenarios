@@ -13,17 +13,17 @@ export async function startNowPlayingActivity() {
   if (!(await LiveActivity.areActivitiesEnabled())) {
     throw new Error("Live Activities are turned off for Scripting (iOS Settings → Scripting → Live Activities).")
   }
-  const np = await getNowPlaying().catch(() => null)
+  const np = await getNowPlaying(undefined, false).catch(() => null)
   const started = await NowPlayingActivity().start(toActivityState(np))
   if (!started) throw new Error("iOS did not start the Live Activity.")
 }
 
 /** After something started playing from the app: refresh Now Playing, widgets, and start the Live Activity if wanted. */
 export async function afterPlay() {
-  await refreshNowPlaying()
+  const np = await refreshNowPlaying()
   try {
     Widget.reloadAll()
-    if (!getState().settings.liveActivityOnPlay) return
+    if (!np || !getState().settings.liveActivityOnPlay) return
     if ((await LiveActivity.getAllActivitiesIds()).length > 0) return
     await startNowPlayingActivity()
   } catch (e) {

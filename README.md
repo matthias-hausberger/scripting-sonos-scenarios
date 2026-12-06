@@ -63,14 +63,21 @@ In the app: open a scenario → *Create shortcut* (copies the shortcut info and 
 - the scenario name as text, e.g. `Kinderzimmer Einschlafen`, or
 - JSON: `{"action":"play","scenario":"Kinderzimmer Einschlafen"}` (`"shuffle"` and `"loop"` (true/false) override the scenario)
 - `list` returns all scenario names (one per line). In a Shortcut: *Run Intent Script* with `list` → *Split Text* by new lines → *Choose from List* → *Run Intent Script* with the chosen item.
-- `pause` pauses every group. `toggle`, `next`, `volume_up` and `volume_down` act on the playing group (volume changes each speaker by 5).
+- `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
 The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead. An optional iCloud link of a Shortcut template can be stored in Settings; scenarios then offer *Install Shortcut template*.
 
 ## Widget and Live Activity
 
-- **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget, choose this script. It shows Now Playing with play/pause, next and volume buttons (buttons are App Intents, so they work without opening the app) and scenario buttons. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. It reads the last state the app saw if Sonos does not answer within 4 s. iOS decides when widgets refresh (at most every few minutes); the buttons trigger an immediate redraw.
-- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): Now Playing on the Lock Screen and in the Dynamic Island with play, next and volume buttons. It starts automatically when something is played from the app (Settings → *Show Live Activity when playing*) and updates while the app is open and after each button press.
+Both show **where music plays** and give you **previous, play/pause, next and volume buttons**. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
+
+- **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. It reads the last state the app saw if Sonos does not answer within 4 s; iOS decides when widgets refresh.
+- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Show Live Activity when playing*) and is refreshed after each button press.
+- **In the app**, the Now Playing bar polls Sonos every 5 s while it is open and shows song, cover and per-speaker volume.
+
+## Sharing between devices
+
+Presets, scenarios and library items have globally unique ids (UUIDs) and scenarios and presets carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Spotify?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario, its preset and its library item. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
 
 ## Reporting a problem
 

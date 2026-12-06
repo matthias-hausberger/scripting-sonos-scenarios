@@ -1,6 +1,7 @@
 import { Button, HStack, Image, Spacer, Text, VStack, Widget } from "scripting"
 import {
   WidgetNextIntent,
+  WidgetPreviousIntent,
   WidgetPlayScenarioIntent,
   WidgetToggleIntent,
   WidgetVolumeDownIntent,
@@ -18,7 +19,7 @@ const isPlaying = (np: NowPlaying) => np.state === "PLAYING" || np.state === "TR
 async function loadNowPlaying(): Promise<NowPlaying | null> {
   const cached = readCachedNowPlaying()
   try {
-    const live = await Promise.race([getNowPlaying(), new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 4000))])
+    const live = await Promise.race([getNowPlaying(undefined, false), new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 4000))])
     if (live === "timeout") return cached?.np ?? null
     cacheNowPlaying(live)
     return live
@@ -38,22 +39,23 @@ function Round({ icon, intent, size = 34 }: { icon: string; intent: any; size?: 
 function Controls({ np, withVolume }: { np: NowPlaying; withVolume: boolean }) {
   return (
     <HStack spacing={12}>
-      {withVolume ? <Round icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({})} /> : null}
-      <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({})} />
-      <Round icon="forward.fill" intent={WidgetNextIntent({})} />
-      {withVolume ? <Round icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({})} /> : null}
+      {withVolume ? <Round icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid: np.coordinatorUuid })} /> : null}
+      <Round icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} />
+      <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} />
+      <Round icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} />
+      {withVolume ? <Round icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid: np.coordinatorUuid })} /> : null}
     </HStack>
   )
 }
 
-function Info({ np, lines = 1 }: { np: NowPlaying; lines?: number }) {
+/** Where it plays. Track info is left out on purpose: the widget cannot follow tracks in the background. */
+function Room({ np }: { np: NowPlaying }) {
   const room = np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName
   return (
-    <VStack alignment="leading" spacing={2}>
-      <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{room}</Text>
-      <Text fontWeight="semibold" lineLimit={lines}>{np.title || "Playing"}</Text>
-      <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{np.artist}</Text>
-    </VStack>
+    <HStack spacing={6}>
+      <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />
+      <Text fontWeight="semibold" lineLimit={1}>{room}</Text>
+    </HStack>
   )
 }
 
@@ -99,19 +101,23 @@ async function run() {
   const wantScenarios = param.toLowerCase() === "scenarios"
   const single = scenarios.find((sc) => sc.name.toLowerCase() === param.toLowerCase())
   const np = wantScenarios || single ? null : await loadNowPlaying()
-  const reload = { policy: "after" as const, date: new Date(Date.now() + 5 * 60 * 1000) }
+  const reload = { policy: "after" as const, date: new Date(Date.now() + 2 * 60 * 1000) }
+
+  const roomText = (n: NowPlaying) => (n.members.length > 1 ? `${n.coordinatorName} +${n.members.length - 1}` : n.coordinatorName)
 
   let content
   if (family === "accessoryInline") {
-    content = <Text>{np ? `${isPlaying(np) ? "▶" : "⏸"} ${np.title}` : "Sonos"}</Text>
+    content = <Text>{np ? `${isPlaying(np) ? "▶" : "⏸"} ${roomText(np)}` : "Sonos"}</Text>
   } else if (family === "accessoryCircular") {
-    content = np ? <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({})} size={40} /> : <Image systemName="hifispeaker.fill" />
+    content = np ? <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={40} /> : <Image systemName="hifispeaker.fill" />
   } else if (family === "accessoryRectangular") {
     content = np ? (
       <HStack spacing={8}>
-        <VStack alignment="leading"><Info np={np} /></VStack>
+        <Text font="caption" lineLimit={1}>{roomText(np)}</Text>
         <Spacer />
-        <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({})} size={30} />
+        <Round icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} size={28} />
+        <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={28} />
+        <Round icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} size={28} />
       </HStack>
     ) : (
       <Text font="caption">{scenarios[0] ? scenarios[0].name : "Nothing playing"}</Text>
@@ -122,8 +128,8 @@ async function run() {
     const list = single ? [single] : scenarios.slice(0, maxScenarios)
     if (np && family === "systemSmall") {
       content = (
-        <VStack alignment="leading" spacing={6} padding={12}>
-          <Info np={np} lines={2} />
+        <VStack alignment="leading" spacing={8} padding={12}>
+          <Room np={np} />
           <Spacer />
           <Controls np={np} withVolume={false} />
         </VStack>
@@ -131,7 +137,7 @@ async function run() {
     } else if (np && family === "systemMedium") {
       content = (
         <VStack alignment="leading" spacing={8} padding={14}>
-          <Info np={np} />
+          <Room np={np} />
           <Spacer />
           <Controls np={np} withVolume />
         </VStack>
@@ -139,10 +145,7 @@ async function run() {
     } else if (np) {
       content = (
         <VStack alignment="leading" spacing={14} padding={16}>
-          <HStack>
-            <Info np={np} lines={2} />
-            <Spacer />
-          </HStack>
+          <Room np={np} />
           <Controls np={np} withVolume />
           <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text>
           <ScenarioGrid list={scenarios.slice(0, maxScenarios)} columns={2} />

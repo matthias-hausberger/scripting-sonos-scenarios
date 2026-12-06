@@ -10,56 +10,58 @@ import {
   Text,
   VStack,
 } from "scripting"
-import { NextTrackIntent, TogglePlayIntent, VolumeDownIntent, VolumeUpIntent } from "./app_intents"
+import { NextTrackIntent, PreviousTrackIntent, TogglePlayIntent, VolumeDownIntent, VolumeUpIntent } from "./app_intents"
 import { ACTIVITY_NAME, ActivityState } from "./lib/liveactivity"
 
 function Controls({ state }: { state: ActivityState }) {
+  const uuid = state.coordinatorUuid
   return (
-    <HStack spacing={26}>
-      <Button intent={VolumeDownIntent({})} buttonStyle="plain">
-        <Image systemName="speaker.minus.fill" font={20} />
+    <HStack spacing={24}>
+      <Button intent={VolumeDownIntent({ uuid })} buttonStyle="plain">
+        <Image systemName="speaker.minus.fill" font={19} />
       </Button>
-      <Button intent={TogglePlayIntent({})} buttonStyle="plain">
-        <Image systemName={state.playing ? "pause.fill" : "play.fill"} font={24} />
+      <Button intent={PreviousTrackIntent({ uuid })} buttonStyle="plain">
+        <Image systemName="backward.fill" font={20} />
       </Button>
-      <Button intent={NextTrackIntent({})} buttonStyle="plain">
+      <Button intent={TogglePlayIntent({ uuid })} buttonStyle="plain">
+        <Image systemName={state.playing ? "pause.fill" : "play.fill"} font={26} />
+      </Button>
+      <Button intent={NextTrackIntent({ uuid })} buttonStyle="plain">
         <Image systemName="forward.fill" font={20} />
       </Button>
-      <Button intent={VolumeUpIntent({})} buttonStyle="plain">
-        <Image systemName="speaker.plus.fill" font={20} />
+      <Button intent={VolumeUpIntent({ uuid })} buttonStyle="plain">
+        <Image systemName="speaker.plus.fill" font={19} />
       </Button>
     </HStack>
   )
 }
 
-function Info({ state }: { state: ActivityState }) {
+function Room({ state }: { state: ActivityState }) {
   return (
-    <VStack alignment="leading" spacing={2}>
-      <Text fontWeight="semibold" lineLimit={1}>{state.title}</Text>
-      <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel">{[state.artist, state.room].filter(Boolean).join(" · ")}</Text>
-    </VStack>
+    <HStack spacing={8}>
+      <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />
+      <Text fontWeight="semibold" lineLimit={1}>{state.room}</Text>
+    </HStack>
   )
 }
 
 const NowPlayingActivity = LiveActivity.register<ActivityState>(ACTIVITY_NAME, (state) => (
   <LiveActivityUI
     content={
-      <VStack spacing={10} padding={14}>
-        <HStack spacing={10}>
-          <Image systemName="hifispeaker.2.fill" font={22} foregroundStyle="systemGreen" />
-          <Info state={state} />
+      <VStack spacing={12} padding={14}>
+        <HStack>
+          <Room state={state} />
           <Spacer />
-          <Text font="caption" foregroundStyle="secondaryLabel">{state.volume}</Text>
         </HStack>
         <Controls state={state} />
       </VStack>
     }
     compactLeading={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" />}
-    compactTrailing={<Image systemName={state.playing ? "waveform" : "pause.fill"} />}
+    compactTrailing={<Image systemName={state.playing ? "pause.fill" : "play.fill"} />}
     minimal={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" />}
   >
     <LiveActivityUIExpandedCenter>
-      <Info state={state} />
+      <Room state={state} />
     </LiveActivityUIExpandedCenter>
     <LiveActivityUIExpandedBottom>
       <Controls state={state} />

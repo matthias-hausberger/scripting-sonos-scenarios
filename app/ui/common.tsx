@@ -1,5 +1,6 @@
 import { Button, HStack, Image, Navigation, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
+import { loadCover } from "../lib/cover"
 import { MediaKind, MediaRef } from "../lib/types"
 
 export function useToast() {
@@ -69,7 +70,7 @@ export function useLogVersion(): number {
 export const KIND_LABEL: Record<MediaKind, string> = { playlist: "Playlist", album: "Album", track: "Song" }
 
 /** Square cover with a music-note placeholder. */
-export function Cover({ url, size = 44, radius = 8 }: { url?: string; size?: number; radius?: number }) {
+export function Cover({ url, file, size = 44, radius = 8 }: { url?: string; file?: string; size?: number; radius?: number }) {
   const placeholder = (
     <Image
       systemName="music.note"
@@ -79,6 +80,10 @@ export function Cover({ url, size = 44, radius = 8 }: { url?: string; size?: num
       clipShape={{ type: "rect", cornerRadius: radius }}
     />
   )
+  const local = loadCover(file)
+  if (local) {
+    return <Image image={local} resizable scaleToFill frame={{ width: size, height: size }} clipShape={{ type: "rect", cornerRadius: radius }} />
+  }
   if (!url) return placeholder
   return (
     <Image

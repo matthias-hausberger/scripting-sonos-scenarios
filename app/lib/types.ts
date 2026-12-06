@@ -70,7 +70,10 @@ export interface PresetMember {
 
 /** Where to play: speakers (the first becomes the group coordinator) and their volumes. */
 export interface Preset {
+  /** Globally unique, stays the same when the preset is shared. */
   id: string
+  /** Milliseconds; the newer version wins when something is imported again. */
+  updatedAt?: number
   name: string
   members: PresetMember[]
   /** `sn` of the Spotify account to try first; unset means automatic (the first account, then the others). */
@@ -79,7 +82,10 @@ export interface Preset {
 
 /** What to play where: a preset plus a Spotify item. */
 export interface Scenario {
+  /** Globally unique, stays the same when the scenario is shared. */
   id: string
+  /** Milliseconds; the newer version wins when something is imported again. */
+  updatedAt?: number
   name: string
   presetId: string
   media: MediaRef
@@ -114,6 +120,8 @@ export interface NowPlaying {
   artist: string
   album: string
   imageUrl?: string
+  /** Local copy of the cover (app-group folder), readable by widgets and the Live Activity. */
+  coverPath?: string
   /** Visible speakers in the playing group with their current volume. */
   members: { uuid: string; name: string; ip: string; volume: number }[]
 }

@@ -6,6 +6,7 @@ import { MediaRef, Scenario } from "../lib/types"
 import { addMedia } from "./AddMedia"
 import { BusyRow, Cover, KIND_LABEL, Prompt, copy, presentSheet, useBusy, useToast } from "./common"
 import { editPreset, newPresetTemplate } from "./PresetsTab"
+import { bundleForScenario, saveBundleFile, shareLink } from "../lib/share"
 import { MiniPlayer } from "./NowPlaying"
 
 export function shortcutInfo(sc: Scenario): string {
@@ -156,6 +157,12 @@ function ScenarioSheet({ id }: { id: string }) {
           <Button title="Install Shortcut template" systemImage="square.and.arrow.down" action={() => Safari.openURL(s.settings.shortcutTemplateUrl)} />
         ) : null}
         <Button title="Create shortcut" systemImage="plus.app" action={createShortcut} />
+        <Button title="Share scenario (AirDrop, Messages)" systemImage="square.and.arrow.up" action={() => ShareSheet.present([shareLink(bundleForScenario(sc))])} />
+        <Button
+          title="Share as file"
+          systemImage="doc.badge.arrow.up"
+          action={async () => ShareSheet.present([await saveBundleFile(bundleForScenario(sc), sc.name)])}
+        />
         <Button title="Copy shortcut info" systemImage="doc.on.doc" action={async () => { await copy(shortcutInfo(sc)); show("Copied") }} />
         <Button title="Copy name only" systemImage="textformat" action={async () => { await copy(sc.name); show("Copied") }} />
       </Section>

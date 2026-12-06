@@ -8,6 +8,8 @@ import { BusyRow, presentSheet, useBusy, useToast } from "./common"
 import { DebugScreen } from "./DebugScreen"
 import { DiagnosticsScreen } from "./Diagnostics"
 import { openGuide } from "./Guide"
+import { importFromText } from "./ImportScreen"
+import { bundleAll, saveBundleFile, shareLink } from "../lib/share"
 import { SpeakersScreen } from "./SpeakersScreen"
 import { SpotifyOnSonosScreen } from "./SpotifyOnSonosScreen"
 import { SpotifySettings } from "./SpotifySettings"
@@ -83,7 +85,7 @@ function Settings() {
         />
       </Section>
 
-      <Section header={<Text>Now playing</Text>} footer={<Text>The Live Activity shows the current track with play, next and volume buttons on the Lock Screen and in the Dynamic Island. It updates while the app is open and after each button press. For the Home Screen widget, see Help.</Text>}>
+      <Section header={<Text>Now playing</Text>} footer={<Text>The Live Activity (Lock Screen, Dynamic Island) and the widget show where music plays and give you previous, play/pause, next and volume buttons. They do not show the song, because iOS does not let the script keep them current in the background.</Text>}>
         <Toggle
           title="Show Live Activity when playing"
           value={!!s.settings.liveActivityOnPlay}
@@ -91,6 +93,36 @@ function Settings() {
         />
         <Button title="Start Live Activity" systemImage="platter.filled.top.iphone" action={startActivity} />
         <Button title="Stop Live Activity" systemImage="xmark.circle" action={() => stopLiveActivities().catch((e) => Dialog.alert({ title: "Failed", message: errorMessage(e) }))} />
+      </Section>
+
+      <Section
+        header={<Text>Share and import</Text>}
+        footer={<Text>Everything keeps its id, so importing a newer version later updates it instead of adding a copy. Scenarios can also be shared one by one from the scenario menu.</Text>}
+      >
+        <Button title="Share my setup (link)" systemImage="square.and.arrow.up" action={() => ShareSheet.present([shareLink(bundleAll())])} />
+        <Button
+          title="Share my setup (file)"
+          systemImage="doc.badge.arrow.up"
+          action={() => run("Creating file", async () => { await ShareSheet.present([await saveBundleFile(bundleAll(), "Sonos Spotify setup")]) })}
+        />
+        <Button
+          title="Import from clipboard"
+          systemImage="doc.on.clipboard"
+          action={async () => {
+            if (!(await importFromText((await Pasteboard.getString()) ?? ""))) await Dialog.alert({ title: "Nothing to import", message: "Copy a share link or file contents first." })
+          }}
+        />
+        <Button
+          title="Import from file"
+          systemImage="folder"
+          action={() =>
+            run("Reading file", async () => {
+              const [path] = await DocumentPicker.pickFiles({ allowsMultipleSelection: false })
+              if (!path) return
+              if (!(await importFromText(await FileManager.readAsString(path)))) throw new Error("This file is not a Sonos Spotify share.")
+            })
+          }
+        />
       </Section>
 
       <Section header={<Text>Shortcuts</Text>} footer={<Text>Optional iCloud link of a Shortcut template. When set, scenarios offer “Install Shortcut template”.</Text>}>

@@ -1,5 +1,5 @@
 import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
-import { VOLUME_STEP, adjustVolume, skipNext, togglePlayPause } from "../lib/play"
+import { VOLUME_STEP, adjustVolume, skipNext, skipPrevious, togglePlayPause } from "../lib/play"
 import { holdPolling, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
 import * as sonos from "../lib/sonos"
 import { NowPlaying } from "../lib/types"
@@ -31,6 +31,7 @@ function useTransport() {
         await togglePlayPause(n)
         return { ...n, state: isPlaying(n) ? "PAUSED_PLAYBACK" : "PLAYING" }
       }, np),
+    previous: (np: NowPlaying) => act(async (n) => void (await skipPrevious(n)), np),
     next: (np: NowPlaying) => act(async (n) => void (await skipNext(n)), np),
     volume: (np: NowPlaying, delta: number) => act((n) => adjustVolume(n, delta), np),
   }
@@ -54,7 +55,7 @@ export function MiniPlayer() {
       <HStack spacing={12}>
         <Button action={() => presentSheet(<NowPlayingSheet />)} buttonStyle="plain">
           <HStack spacing={12}>
-            <Cover url={np.imageUrl} size={46} radius={8} />
+            <Cover url={np.imageUrl} file={np.coverPath} size={46} radius={8} />
             <VStack alignment="leading" spacing={2}>
               <Text fontWeight="semibold" lineLimit={1} foregroundStyle="white">{np.title || "Playing"}</Text>
               <Text font="caption" lineLimit={1} foregroundStyle="rgba(255,255,255,0.7)">
@@ -63,6 +64,9 @@ export function MiniPlayer() {
             </VStack>
             <Spacer />
           </HStack>
+        </Button>
+        <Button action={() => t.previous(np)} buttonStyle="plain">
+          <Image systemName="backward.fill" font={18} foregroundStyle="white" frame={{ width: 32, height: 44 }} />
         </Button>
         <Button action={() => t.toggle(np)} buttonStyle="plain">
           <Image systemName={playing ? "pause.fill" : "play.fill"} font={22} foregroundStyle="white" frame={{ width: 44, height: 44 }} />
@@ -107,10 +111,13 @@ function NowPlayingSheet() {
     >
       <Section>
         <VStack spacing={8} frame={{ maxWidth: "infinity" }} padding={{ vertical: 6 }}>
-          <Cover url={np.imageUrl} size={200} radius={18} />
+          <Cover url={np.imageUrl} file={np.coverPath} size={200} radius={18} />
           <Text font="title3" fontWeight="bold" multilineTextAlignment="center">{np.title || "Playing"}</Text>
           <Text foregroundStyle="secondaryLabel">{[np.artist, np.album].filter(Boolean).join(" · ")}</Text>
-          <HStack spacing={36} padding={{ top: 4 }}>
+          <HStack spacing={32} padding={{ top: 4 }}>
+            <Button action={() => t.previous(np)} buttonStyle="plain">
+              <Image systemName="backward.circle.fill" font={46} foregroundStyle="label" />
+            </Button>
             <Button action={() => t.toggle(np)} buttonStyle="plain">
               <Image systemName={playing ? "pause.circle.fill" : "play.circle.fill"} font={46} foregroundStyle="label" />
             </Button>
