@@ -4,6 +4,7 @@
 import { Script } from "scripting"
 import { errorMessage, formatEntry, getLog, logger, setVerbose } from "./log"
 import { loadCover } from "./cover"
+import { describeStep } from "./scenario"
 import { accountCandidates, getNowPlaying, knownIps, refreshTopology } from "./play"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
@@ -259,7 +260,8 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
     line(`  preset “${p.name}”${p.spotifyAccount ? ` (account ${p.spotifyAccount})` : ""}: ${p.members.map((m) => `${topology.find((t) => t.uuid === m.uuid)?.name ?? m.uuid} @ ${m.volume ?? "unchanged"}`).join(", ")}`)
   }
   for (const sc of state.scenarios) {
-    line(`  scenario “${sc.name}”: ${sc.media.kind} “${sc.media.name}” on preset ${state.presets.find((p) => p.id === sc.presetId)?.name ?? "MISSING"}${sc.shuffle ? ", shuffle" : ""}${sc.loop ? ", loop" : ""}${sc.pauseOthers ? ", pause others" : ""}`)
+    line(`  scenario “${sc.name}” (${sc.steps.length} step${sc.steps.length === 1 ? "" : "s"})`)
+    for (const st of sc.steps) line(`    - ${describeStep(st)}`)
   }
 
   // ---- log

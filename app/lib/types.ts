@@ -80,20 +80,40 @@ export interface Preset {
   spotifyAccount?: string
 }
 
-/** What to play where: a preset plus a Spotify item. */
+/** Which group a step acts on. `playing` is found by scanning the speakers, whoever started the music. */
+export type GroupTarget =
+  | { kind: "playing" }
+  | { kind: "preset"; presetId: string }
+  | { kind: "speaker"; uuid: string }
+
+export interface PlayStep {
+  type: "play"
+  presetId: string
+  media: MediaRef
+  shuffle: boolean
+  loop: boolean
+  /** Pause all speakers that are not part of the preset and take them out of its group. */
+  pauseOthers: boolean
+}
+
+/** One thing a scenario does. Steps run in order. */
+export type Step =
+  | PlayStep
+  /** Adds a speaker to a group; it plays what the group plays. */
+  | { type: "join"; speaker: string; target: GroupTarget; volume: number | null }
+  | { type: "leave"; speaker: string }
+  /** `all` changes every speaker of the target group, a specific speaker ignores the target. */
+  | { type: "volume"; target: GroupTarget; speaker: "all" | string; mode: "set" | "change"; value: number }
+  | { type: "pause"; target: GroupTarget }
+
+/** A named, shareable list of steps; Shortcuts and widgets start it by name. */
 export interface Scenario {
   /** Globally unique, stays the same when the scenario is shared. */
   id: string
   /** Milliseconds; the newer version wins when something is imported again. */
   updatedAt?: number
   name: string
-  presetId: string
-  media: MediaRef
-  shuffle: boolean
-  /** Repeat the playlist, album or song. */
-  loop: boolean
-  /** Pause all speakers that are not part of the preset and take them out of its group. */
-  pauseOthers: boolean
+  steps: Step[]
 }
 
 export interface Settings {

@@ -9,7 +9,7 @@ import { MiniPlayer } from "./NowPlaying"
 import { PresetsTab } from "./PresetsTab"
 import { ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
 import { openSettings } from "./Settings"
-import { findPreset } from "../lib/store"
+import { coverOf, describeScenario } from "../lib/scenario"
 
 function HomeTab() {
   const s = useStore()
@@ -84,7 +84,7 @@ function HomeTab() {
           {s.scenarios.length ? (
             <Shelf title="Scenarios">
               {s.scenarios.map((sc) => (
-                <MediaCard key={sc.id} media={sc.media} title={sc.name} subtitle={findPreset(sc.presetId)?.name ?? "Missing preset"} onTap={() => openScenario(sc)} />
+                <MediaCard key={sc.id} media={coverOf(sc)} icon="slider.horizontal.3" title={sc.name} subtitle={describeScenario(sc)} onTap={() => openScenario(sc)} />
               ))}
               <AddCard label="New scenario" onTap={() => newScenario()} />
             </Shelf>

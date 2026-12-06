@@ -4,6 +4,7 @@
 import { Script } from "scripting"
 import { errorMessage, logger } from "./log"
 import { findPreset, getState, saveMedia, savePreset, saveScenario } from "./store"
+import { normalizeScenario, playSteps, presetIdsOf } from "./steps"
 import { publicInfo } from "./spotify"
 import { MediaRef, Preset, Scenario } from "./types"
 
@@ -19,8 +20,9 @@ export interface Bundle {
 }
 
 export function bundleForScenario(sc: Scenario): Bundle {
-  const preset = findPreset(sc.presetId)
-  return { format: "sonos-spotify", version: 1, created: Date.now(), presets: preset ? [preset] : [], scenarios: [sc], library: [sc.media] }
+  const presets = presetIdsOf(sc).map((id) => findPreset(id)).filter((p): p is Preset => !!p)
+  const library = playSteps(sc).map((s) => s.media)
+  return { format: "sonos-spotify", version: 1, created: Date.now(), presets, scenarios: [sc], library }
 }
 
 export function bundleAll(): Bundle {
@@ -86,7 +88,8 @@ function compare(incoming: number | undefined, local: number | undefined): PlanS
 export function planImport(b: Bundle): ImportPlan {
   const s = getState()
   const items: PlanItem[] = []
-  for (const sc of b.scenarios) {
+  for (const raw of b.scenarios) {
+    const sc = normalizeScenario(raw)
     const local = s.scenarios.find((x) => x.id === sc.id)
     items.push({ kind: "scenario", name: sc.name, status: local ? compare(sc.updatedAt, local.updatedAt) : "new" })
   }
@@ -123,7 +126,7 @@ export async function applyImport(b: Bundle): Promise<number> {
     let name = sc.name
     const clash = (n: string) => getState().scenarios.some((x) => x.id !== sc.id && x.name.trim().toLowerCase() === n.trim().toLowerCase())
     for (let i = 2; clash(name); i++) name = `${sc.name} (${i})`
-    saveScenario({ ...sc, name, loop: !!sc.loop, shuffle: !!sc.shuffle, pauseOthers: !!sc.pauseOthers }, false)
+    saveScenario({ ...sc, name }, false)
     applied++
   }
   log.info(`Imported ${applied} item(s)`)

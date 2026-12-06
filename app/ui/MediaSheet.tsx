@@ -2,6 +2,7 @@ import { Button, HStack, Image, List, Navigation, Section, Spacer, Text, Toggle,
 import { playOnPreset } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
+import { mediaUrisOf } from "../lib/steps"
 import { removeMedia, useStore } from "../lib/store"
 import { MediaRef } from "../lib/types"
 import { BusyRow, Cover, KIND_LABEL, presentSheet, useBusy, useToast } from "./common"
@@ -22,7 +23,7 @@ function MediaSheet({ uri }: { uri: string }) {
   const [loop, setLoop] = useState(false)
   const media = s.library.find((m) => m.uri === uri)
   if (!media) return <List navigationTitle="Removed" toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}><Text>Removed from library</Text></List>
-  const scenarios = s.scenarios.filter((sc) => sc.media.uri === uri)
+  const scenarios = s.scenarios.filter((sc) => mediaUrisOf(sc).includes(uri))
 
   return (
     <List

@@ -70,10 +70,10 @@ export function useLogVersion(): number {
 export const KIND_LABEL: Record<MediaKind, string> = { playlist: "Playlist", album: "Album", track: "Song" }
 
 /** Square cover with a music-note placeholder. */
-export function Cover({ url, file, size = 44, radius = 8 }: { url?: string; file?: string; size?: number; radius?: number }) {
+export function Cover({ url, file, size = 44, radius = 8, icon = "music.note" }: { url?: string; file?: string; size?: number; radius?: number; icon?: string }) {
   const placeholder = (
     <Image
-      systemName="music.note"
+      systemName={icon}
       foregroundStyle="tertiaryLabel"
       frame={{ width: size, height: size }}
       background="secondarySystemFill"
@@ -98,13 +98,13 @@ export function Cover({ url, file, size = 44, radius = 8 }: { url?: string; file
 }
 
 /** Large tappable card for horizontal rows (Sonos home style). */
-export function MediaCard({ media, title, subtitle, onTap, size = 150 }: { media: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number }) {
+export function MediaCard({ media, title, subtitle, onTap, size = 150, icon }: { media?: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number; icon?: string }) {
   return (
     <Button action={onTap} buttonStyle="plain">
       <VStack alignment="leading" spacing={6} frame={{ width: size }}>
-        <Cover url={media.imageUrl} size={size} radius={14} />
-        <Text font="subheadline" fontWeight="semibold" lineLimit={1} foregroundStyle="label">{title ?? media.name}</Text>
-        <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel">{subtitle ?? KIND_LABEL[media.kind]}</Text>
+        <Cover url={media?.imageUrl} size={size} radius={14} icon={icon} />
+        <Text font="subheadline" fontWeight="semibold" lineLimit={1} foregroundStyle="label">{title ?? media?.name ?? ""}</Text>
+        <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel">{subtitle ?? (media ? KIND_LABEL[media.kind] : "")}</Text>
       </VStack>
     </Button>
   )

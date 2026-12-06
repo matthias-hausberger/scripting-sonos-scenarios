@@ -1,5 +1,6 @@
-import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
-import { VOLUME_STEP, adjustVolume, skipNext, skipPrevious, togglePlayPause } from "../lib/play"
+import { Button, HStack, Image, List, Menu, Navigation, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
+import { VOLUME_STEP, adjustVolume, runStep, skipNext, skipPrevious, togglePlayPause } from "../lib/play"
+import { useStore } from "../lib/store"
 import { holdPolling, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
 import * as sonos from "../lib/sonos"
 import { NowPlaying } from "../lib/types"
@@ -95,6 +96,17 @@ function NowPlayingSheet() {
   const np = useNowPlaying()
   const dismiss = Navigation.useDismiss()
   const t = useTransport()
+  const store = useStore()
+  const others = np ? store.speakers.filter((x) => !x.invisible && !np.members.some((m) => m.uuid === x.uuid)) : []
+
+  async function groupChange(step: Parameters<typeof runStep>[0]) {
+    try {
+      await runStep(step)
+    } catch (e) {
+      await Dialog.alert({ title: "Could not change the group", message: errorMessage(e) })
+    }
+    setTimeout(refreshNowPlaying, 800)
+  }
   if (!np) {
     return (
       <List navigationTitle="Now playing" toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}>
@@ -126,6 +138,33 @@ function NowPlayingSheet() {
             </Button>
           </HStack>
         </VStack>
+      </Section>
+      <Section header={<Text>Speakers in this group</Text>} footer={<Text>Adding a speaker makes it play what this group plays. Removing it takes it out of the group.</Text>}>
+        {np.members.map((m) => (
+          <HStack key={m.uuid}>
+            <Text>{m.name}</Text>
+            <Spacer />
+            {np.members.length > 1 ? (
+              <Button
+                action={() => groupChange({ type: "leave", speaker: m.uuid })}
+                buttonStyle="borderless"
+              >
+                <Image systemName="minus.circle.fill" foregroundStyle="systemRed" font={22} />
+              </Button>
+            ) : null}
+          </HStack>
+        ))}
+        {others.length ? (
+          <Menu title="Add speaker" systemImage="plus.circle">
+            {others.map((sp) => (
+              <Button
+                key={sp.uuid}
+                title={sp.name}
+                action={() => groupChange({ type: "join", speaker: sp.uuid, target: { kind: "speaker", uuid: np.coordinatorUuid }, volume: null })}
+              />
+            ))}
+          </Menu>
+        ) : null}
       </Section>
       <Section header={<Text>Volume</Text>} footer={<Text>{`Drag a slider to change that speaker live. The buttons change all speakers by ${VOLUME_STEP}.`}</Text>}>
         <HStack>

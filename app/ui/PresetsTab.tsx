@@ -1,4 +1,5 @@
 import { Button, HStack, Image, List, Navigation, Picker, Section, Slider, Spacer, Text, TextField, VStack, useState } from "scripting"
+import { presetIdsOf } from "../lib/steps"
 import { deletePreset, newId, savePreset, speakerName, useStore } from "../lib/store"
 import { Preset } from "../lib/types"
 import { Prompt, presentSheet } from "./common"
@@ -56,7 +57,7 @@ export function PresetsTab() {
                     systemImage="trash"
                     role="destructive"
                     action={async () => {
-                      const used = s.scenarios.filter((sc) => sc.presetId === p.id).length
+                      const used = s.scenarios.filter((sc) => presetIdsOf(sc).includes(p.id)).length
                       const message = used ? `${used} scenario${used > 1 ? "s" : ""} using it will be deleted too.` : "This cannot be undone."
                       if (await Dialog.confirm({ title: `Delete “${p.name}”?`, message })) deletePreset(p.id)
                     }}

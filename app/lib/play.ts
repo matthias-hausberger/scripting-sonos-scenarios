@@ -1,9 +1,10 @@
 import { cacheCover } from "./cover"
+import { presetIdsOf } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
-import { findPreset, findScenario, getState, saveMedia, setLastCoordinator, setSpeakers, updateSettings } from "./store"
-import { MediaRef, NowPlaying, PlayStrategy, Preset, Scenario, SonosSpeaker, SpotifyOnSonos } from "./types"
+import { findPreset, findScenario, getState, saveMedia, setLastCoordinator, setSpeakers, speakerName, updateSettings } from "./store"
+import { GroupTarget, MediaRef, NowPlaying, PlayStrategy, Preset, Scenario, SonosSpeaker, SpotifyOnSonos, Step } from "./types"
 
 const log = logger("play")
 
@@ -114,10 +115,136 @@ export async function playOnPreset(preset: Preset, media: MediaRef, opts: PlayOp
   return msg
 }
 
-export function playScenario(scenario: Scenario, opts: PlayOptions = {}): Promise<string> {
-  const preset = findPreset(scenario.presetId)
-  if (!preset) throw new Error(`Scenario “${scenario.name}” refers to a preset that no longer exists`)
-  return playOnPreset(preset, scenario.media, { shuffle: scenario.shuffle, loop: scenario.loop, pauseOthers: scenario.pauseOthers, ...opts })
+/** Runs the steps of a scenario in order and returns what happened. Stops at the first step that fails. */
+export async function playScenario(scenario: Scenario, opts: PlayOptions = {}): Promise<string> {
+  if (scenario.steps.length === 0) throw new Error(`Scenario “${scenario.name}” has no steps`)
+  const messages: string[] = []
+  for (const [i, step] of scenario.steps.entries()) {
+    try {
+      messages.push(await runStep(step, opts))
+    } catch (e) {
+      throw new Error(`Step ${i + 1} of ${scenario.steps.length} (${step.type}): ${errorMessage(e)}`)
+    }
+  }
+  return messages.join("; ")
+}
+
+// ---------------------------------------------------------------- steps
+
+interface Group {
+  coordinator: SonosSpeaker
+  members: SonosSpeaker[]
+}
+
+function groupOf(topology: SonosSpeaker[], uuid: string): Group | null {
+  const sp = topology.find((t) => t.uuid === uuid)
+  if (!sp) return null
+  const coordinator = topology.find((t) => t.uuid === (sp.coordinator ?? sp.uuid)) ?? sp
+  return { coordinator, members: topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === coordinator.uuid) }
+}
+
+/**
+ * The group a step acts on. `playing` scans the speakers for what is playing right now, whoever started it
+ * (this app, the Sonos app, Spotify); with several playing groups the first one found is used.
+ */
+async function resolveGroup(target: GroupTarget, topology: SonosSpeaker[]): Promise<Group> {
+  if (target.kind === "playing") {
+    const np = await getNowPlaying(undefined, false)
+    const group = np ? groupOf(topology, np.coordinatorUuid) : null
+    if (!group) throw new Error("Nothing is playing")
+    return group
+  }
+  const uuid = target.kind === "speaker" ? target.uuid : findPreset(target.presetId)?.members[0]?.uuid
+  if (!uuid) throw new Error(target.kind === "preset" ? "The preset of this step no longer exists" : "No speaker selected")
+  const group = groupOf(topology, uuid)
+  if (!group) throw new Error(`${speakerName(uuid)} was not found. Scan for speakers again.`)
+  return group
+}
+
+function speakerByUuid(topology: SonosSpeaker[], uuid: string): SonosSpeaker {
+  const sp = topology.find((t) => t.uuid === uuid)
+  if (!sp) throw new Error(`${speakerName(uuid)} was not found. Scan for speakers again.`)
+  return sp
+}
+
+/** Runs one step and returns a short description of what it did. */
+export async function runStep(step: Step, opts: PlayOptions = {}): Promise<string> {
+  log.info(`Step ${step.type}`, step)
+  if (step.type === "play") {
+    const preset = findPreset(step.presetId)
+    if (!preset) throw new Error("The preset of this step no longer exists")
+    return playOnPreset(preset, step.media, { shuffle: step.shuffle, loop: step.loop, pauseOthers: step.pauseOthers, ...opts })
+  }
+  const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
+  switch (step.type) {
+    case "join": {
+      const sp = speakerByUuid(topology, step.speaker)
+      const group = await resolveGroup(step.target, topology)
+      if (group.members.some((m) => m.uuid === sp.uuid)) {
+        if (step.volume !== null) await sonos.setVolume(sp.ip, step.volume)
+        return `${sp.name} is already in the group of ${group.coordinator.name}`
+      }
+      await sonos.joinGroup(sp.ip, group.coordinator.uuid)
+      if (step.volume !== null) await sonos.setVolume(sp.ip, step.volume)
+      setLastCoordinator(group.coordinator.uuid)
+      return `Added ${sp.name} to ${group.coordinator.name}`
+    }
+    case "leave": {
+      const sp = speakerByUuid(topology, step.speaker)
+      await sonos.leaveGroup(sp.ip)
+      return `Removed ${sp.name} from its group`
+    }
+    case "volume": {
+      const targets =
+        step.speaker === "all" ? (await resolveGroup(step.target, topology)).members : [speakerByUuid(topology, step.speaker)]
+      for (const sp of targets) {
+        if (step.mode === "set") await sonos.setVolume(sp.ip, Math.max(0, Math.min(100, Math.round(step.value))))
+        else await sonos.changeVolume(sp.ip, step.value)
+      }
+      return `${step.mode === "set" ? "Set" : "Changed"} volume on ${targets.map((t) => t.name).join(", ")}`
+    }
+    case "pause": {
+      const group = await resolveGroup(step.target, topology)
+      await sonos.pause(group.coordinator.ip)
+      return `Paused ${group.coordinator.name}${group.members.length > 1 ? ` +${group.members.length - 1}` : ""}`
+    }
+  }
+}
+
+/** Reads a Shortcut JSON command (names instead of ids) as a step. */
+export function stepFromCommand(cmd: Record<string, any>): Step {
+  const speakers = getState().speakers.filter((x) => !x.invisible)
+  const bySpeaker = (name: unknown): string => {
+    const key = String(name ?? "").trim().toLowerCase()
+    const sp = speakers.find((x) => x.name.toLowerCase() === key || x.uuid.toLowerCase() === key)
+    if (!sp) throw new Error(`No speaker named “${name}”. Available: ${speakers.map((x) => x.name).join(", ") || "none"}`)
+    return sp.uuid
+  }
+  const target = (value: unknown): GroupTarget => {
+    const key = String(value ?? "playing").trim().toLowerCase()
+    if (key === "playing") return { kind: "playing" }
+    const preset = getState().presets.find((p) => p.name.trim().toLowerCase() === key || p.id === value)
+    if (preset) return { kind: "preset", presetId: preset.id }
+    return { kind: "speaker", uuid: bySpeaker(value) }
+  }
+  switch (String(cmd.action)) {
+    case "join":
+      return { type: "join", speaker: bySpeaker(cmd.speaker), target: target(cmd.to), volume: typeof cmd.volume === "number" ? cmd.volume : null }
+    case "leave":
+      return { type: "leave", speaker: bySpeaker(cmd.speaker) }
+    default: {
+      const all = cmd.speaker === undefined || String(cmd.speaker).toLowerCase() === "all"
+      const set = typeof cmd.set === "number"
+      if (!set && typeof cmd.change !== "number") throw new Error('Volume needs "set" or "change", e.g. {"action":"volume","speaker":"all","change":-10}')
+      return {
+        type: "volume",
+        target: target(cmd.target ?? cmd.to),
+        speaker: all ? "all" : bySpeaker(cmd.speaker),
+        mode: set ? "set" : "change",
+        value: set ? cmd.set : cmd.change,
+      }
+    }
+  }
 }
 
 /** Base account values plus every account linked in Sonos, ordered by preference (preset choice, last working, first). */
@@ -283,10 +410,17 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   if (action === "play") {
     const scenario = findScenario(String(cmd.scenario ?? ""))
     if (!scenario) return { ok: false, message: `No scenario named “${cmd.scenario}”. Available: ${s.scenarios.map((sc) => sc.name).join(", ") || "none"}` }
-    const shuffle = typeof cmd.shuffle === "boolean" ? cmd.shuffle : scenario.shuffle
-    const loop = typeof cmd.loop === "boolean" ? cmd.loop : scenario.loop
-    const message = await playScenario({ ...scenario, shuffle, loop }, { allowScan: cmd.allowScan !== false })
-    return { ok: true, message, played: true }
+    const steps = scenario.steps.map((st) =>
+      st.type === "play"
+        ? { ...st, shuffle: typeof cmd.shuffle === "boolean" ? cmd.shuffle : st.shuffle, loop: typeof cmd.loop === "boolean" ? cmd.loop : st.loop }
+        : st,
+    )
+    const message = await playScenario({ ...scenario, steps }, { allowScan: cmd.allowScan !== false })
+    return { ok: true, message, played: steps.some((st) => st.type === "play") }
+  }
+  if (action === "join" || action === "leave" || action === "volume") {
+    const message = await runStep(stepFromCommand({ ...cmd, action }), { allowScan: cmd.allowScan !== false })
+    return { ok: true, message }
   }
   // Controls act on one group only; other groups that are playing keep playing.
   const target = typeof cmd.coordinator === "string" ? cmd.coordinator : undefined
@@ -305,7 +439,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     let uuid = target
     if (cmd.scenario) {
       const sc = findScenario(String(cmd.scenario))
-      uuid = sc ? findPreset(sc.presetId)?.members[0]?.uuid : undefined
+      uuid = sc ? findPreset(presetIdsOf(sc)[0] ?? "")?.members[0]?.uuid : undefined
       if (!uuid) return { ok: false, message: `No scenario named “${cmd.scenario}”` }
     }
     const np = await getNowPlaying(uuid, false)
@@ -322,5 +456,5 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     else await adjustVolume(np, action === "volume_up" ? VOLUME_STEP : -VOLUME_STEP)
     return { ok: true, message: `${action} on ${np.coordinatorName}` }
   }
-  return { ok: false, message: `Unknown action “${action}”. Use play, list, pause, toggle, next, previous, volume_up or volume_down.` }
+  return { ok: false, message: `Unknown action “${action}”. Use play, list, pause, toggle, next, previous, volume_up, volume_down, join, leave or volume.` }
 }

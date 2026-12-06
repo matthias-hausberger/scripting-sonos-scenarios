@@ -1,5 +1,6 @@
 import { useEffect, useState } from "scripting"
 import { setVerbose } from "./log"
+import { mediaUrisOf, normalizeScenario, presetIdsOf } from "./steps"
 import { MediaRef, Preset, Scenario, Settings, SonosFavorite, SonosSpeaker } from "./types"
 
 export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
@@ -72,7 +73,8 @@ export function init(spotifyConnected: boolean) {
     settings: { ...defaultSettings(), ...(stored ?? {}) },
     presets: Storage.get<Preset[]>(K.presets) ?? [],
     // Fields added later get defaults, so older saved scenarios keep working.
-    scenarios: (Storage.get<Scenario[]>(K.scenarios) ?? []).map((sc) => ({ ...sc, shuffle: !!sc.shuffle, loop: !!sc.loop, pauseOthers: !!sc.pauseOthers })),
+    // Older scenarios (one item on one preset) become a scenario with a single play step.
+    scenarios: (Storage.get<any[]>(K.scenarios) ?? []).map(normalizeScenario),
     library: Storage.get<MediaRef[]>(K.library) ?? [],
     speakers: Storage.get<SonosSpeaker[]>(K.speakers) ?? [],
     speakersScannedAt: Storage.get<number>(K.speakersScannedAt),
@@ -82,6 +84,7 @@ export function init(spotifyConnected: boolean) {
   }
   setVerbose(state.settings.debug)
   backfillStamps()
+  if ((Storage.get<any[]>(K.scenarios) ?? []).some((sc) => !Array.isArray(sc.steps))) Storage.set(K.scenarios, state.scenarios)
 }
 
 /** Items saved before sharing existed get a timestamp once, so they can be compared when imported elsewhere. */
@@ -170,7 +173,7 @@ export function savePreset(preset: Preset, stamp = true) {
 
 /** Deletes a preset together with the scenarios that use it. */
 export function deletePreset(id: string) {
-  state = { ...state, presets: state.presets.filter((p) => p.id !== id), scenarios: state.scenarios.filter((sc) => sc.presetId !== id) }
+  state = { ...state, presets: state.presets.filter((p) => p.id !== id), scenarios: state.scenarios.filter((sc) => !presetIdsOf(sc).includes(id)) }
   persist(K.presets, state.presets)
   persist(K.scenarios, state.scenarios)
   emit()
@@ -198,7 +201,7 @@ export function saveMedia(media: MediaRef) {
 
 /** Removes a library item and the scenarios that play it. */
 export function removeMedia(uri: string) {
-  state = { ...state, library: state.library.filter((m) => m.uri !== uri), scenarios: state.scenarios.filter((sc) => sc.media.uri !== uri) }
+  state = { ...state, library: state.library.filter((m) => m.uri !== uri), scenarios: state.scenarios.filter((sc) => !mediaUrisOf(sc).includes(uri)) }
   persist(K.library, state.library)
   persist(K.scenarios, state.scenarios)
   emit()

@@ -39,6 +39,7 @@ function Guide() {
             "Turn off “Open When Run” and “Show When Run” so the app stays closed while the scenario starts.",
           ]}
         />
+        <Text font="caption" foregroundStyle="secondaryLabel">Scenarios can also add or remove speakers and change volumes; build them with “Change groups or volume…”.</Text>
         <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
         {s.settings.shortcutTemplateUrl ? (
           <Button title="Install Shortcut template" systemImage="square.and.arrow.down" action={() => Safari.openURL(s.settings.shortcutTemplateUrl)} />

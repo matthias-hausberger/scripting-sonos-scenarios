@@ -52,7 +52,14 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 - **Library:** saved Spotify playlists, albums and songs (Home tab).
 - **Preset:** where to play: speakers, the group leader and a volume (0–100) per speaker. With several Spotify accounts linked in Sonos, a preset can pick which one to try first; by default the first account is used and, if it cannot play an item (e.g. a private playlist), the next account is tried automatically. The account that worked is remembered per item.
-- **Scenario:** a preset plus an item from the library, shuffle and loop, and an option to pause all other speakers. Only scenarios are started by Shortcuts and NFC tags.
+- **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
+  - *Play*: an item from the library on a preset, with shuffle, loop and “pause other speakers”.
+  - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
+  - *Remove speaker from its group*.
+  - *Set or change volume*: set 0–100 or change by ±N, for one speaker or all speakers of a group.
+  - *Pause a group*.
+
+  A step’s **group** is “whatever is playing now”, the group of a preset, or the group of a speaker. “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used. Scenarios saved before steps existed are converted to a single play step automatically.
 
 The Now Playing bar above the tab bar controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Now playing) shows the same buttons on the Lock Screen and Dynamic Island.
 
@@ -62,6 +69,7 @@ In the app: open a scenario → *Create shortcut* (copies the shortcut info and 
 
 - the scenario name as text, e.g. `Kinderzimmer Einschlafen`, or
 - JSON: `{"action":"play","scenario":"Kinderzimmer Einschlafen"}` (`"shuffle"` and `"loop"` (true/false) override the scenario)
+- Commands without a scenario (names are speaker or preset names, `to` / `target` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","speaker":"all","change":-10}`, `{"action":"volume","speaker":"Kitchen","set":30}`.
 - `list` returns all scenario names (one per line). In a Shortcut: *Run Intent Script* with `list` → *Split Text* by new lines → *Choose from List* → *Run Intent Script* with the chosen item.
 - `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
