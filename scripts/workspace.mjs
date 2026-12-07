@@ -2,7 +2,7 @@
 // The repo's app/ folder is the source of truth; it is mirrored one way into
 // .scripting-dev/scripts/<name>/, which scripting-cli syncs with the phone.
 import { execFileSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -15,14 +15,25 @@ export const CLI = join(ROOT, "node_modules", ".bin", "scripting-cli")
 
 const target = join(WORKSPACE, "scripts", SCRIPT_NAME)
 
-/** Mirrors app/ into the workspace. The App-managed script.json is only written once. */
+/** Mirrors app/ into the workspace. */
 export function syncApp() {
   mkdirSync(target, { recursive: true })
   const config = join(WORKSPACE, "scripting.config.json")
   if (!existsSync(config)) writeFileSync(config, JSON.stringify({ editor: "none" }, null, 2))
   execFileSync("rsync", ["-a", "--delete", "--exclude", "script.json", "--exclude", ".DS_Store", `${join(ROOT, "app")}/`, `${target}/`])
-  if (!existsSync(join(target, "script.json"))) copyFileSync(join(ROOT, "app", "script.json"), join(target, "script.json"))
+  syncManifest()
   copyDts()
+}
+
+/** script.json is App-managed: after the first write, only the share sheet input types follow the repo. */
+function syncManifest() {
+  const source = join(ROOT, "app", "script.json")
+  const dest = join(target, "script.json")
+  if (!existsSync(dest)) return copyFileSync(source, dest)
+  const { intentInputTypes } = JSON.parse(readFileSync(source, "utf8"))
+  const current = JSON.parse(readFileSync(dest, "utf8"))
+  if (JSON.stringify(current.intentInputTypes) === JSON.stringify(intentInputTypes)) return
+  writeFileSync(dest, `${JSON.stringify({ ...current, intentInputTypes }, null, 2)}\n`)
 }
 
 /** Copies the App's current type declarations into dts/ for `pnpm typecheck`. */

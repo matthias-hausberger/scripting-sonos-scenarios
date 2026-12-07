@@ -1,38 +1,63 @@
-import { Button, HStack, Image, List, Navigation, Section, Spacer, Text, Toggle, VStack, useState } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, Section, Spacer, Text, Toggle, VStack, useEffect, useState } from "scripting"
 import { describeSpeakers } from "../lib/scenario"
-import { playOnSpeakers } from "../lib/play"
+import { PlayingGroup, currentlyPlaying, playOnSpeakers } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
-import { mediaUrisOf } from "../lib/steps"
-import { removeMedia, useStore } from "../lib/store"
-import { MediaRef } from "../lib/types"
-import { BusyRow, Cover, KIND_LABEL, presentSheet, useBusy, useToast } from "./common"
-import { selectSpeakers } from "./SpeakerSelect"
-import { newScenario, openScenario } from "./ScenariosTab"
+import { mediaUrisOf, playSteps, startsMusic } from "../lib/steps"
+import { removeMedia, saveMedia, speakerName, useStore } from "../lib/store"
+import { MediaRef, SpeakerVolume } from "../lib/types"
+import { BusyRow, Cover, KIND_LABEL, offerShortcut, presentSheet, useBusy, useToast } from "./common"
+import { isSameGroup, selectSpeakers } from "./SpeakerSelect"
 
-/** Detail sheet of a library item: play it on chosen speakers, or build a scenario around it. */
+/** Play a playlist, album or song: a library item, or one just shared that is not saved yet. */
 export function openMedia(media: MediaRef): Promise<void> {
-  return presentSheet<void>(<MediaSheet uri={media.uri} />) as Promise<void>
+  return presentSheet<void>(<MediaSheet opened={media} />) as Promise<void>
 }
 
-function MediaSheet({ uri }: { uri: string }) {
+function MediaSheet({ opened }: { opened: MediaRef }) {
   const s = useStore()
   const dismiss = Navigation.useDismiss()
   const { busy, run } = useBusy()
   const { toast, show } = useToast()
-  const [speakers, setSpeakers] = useState(s.settings.quickSpeakers)
+  const [chosen, setChosen] = useState<SpeakerVolume[] | null>(null)
   const [shuffle, setShuffle] = useState(false)
   const [loop, setLoop] = useState(false)
-  const media = s.library.find((m) => m.uri === uri)
-  if (!media) return <List navigationTitle="Removed" toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}><Text>Removed from library</Text></List>
-  const scenarios = s.scenarios.filter((sc) => mediaUrisOf(sc).includes(uri))
+  const [playing, setPlaying] = useState<PlayingGroup[] | null>(null)
+  const loadPlaying = () => currentlyPlaying().then(setPlaying, () => setPlaying([]))
+  useEffect(() => {
+    loadPlaying()
+  }, [])
+  const saved = s.library.find((m) => m.uri === opened.uri)
+  const media = saved ?? opened
+  const scenarios = s.scenarios.filter((sc) => mediaUrisOf(sc).includes(media.uri))
+  const playable = s.scenarios.filter((sc) => playSteps(sc).some(startsMusic))
+  // Until the user picks something: the first group that is playing, otherwise the last selection.
+  const speakers = chosen ?? playing?.[0]?.members.map((m) => ({ uuid: m.uuid, volume: null })) ?? s.settings.quickSpeakers
+  const loading = chosen === null && playing === null
+  const current = playing?.find((g) => isSameGroup(g, speakers))
+
+  async function pick() {
+    const picked = await selectSpeakers(speakers)
+    if (picked) setChosen(picked)
+    return picked
+  }
+
+  const shortcut = (target: Record<string, unknown>) => offerShortcut(JSON.stringify({ action: "play", media: spotify.webUrl(media.uri), ...target }))
+
+  async function shortcutOnSpeakers() {
+    const target = speakers.length ? speakers : await pick()
+    if (!target) return
+    await shortcut({ speakers: target.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: m.volume ?? undefined })), shuffle, loop })
+  }
 
   return (
     <List
       navigationTitle={KIND_LABEL[media.kind]}
       navigationBarTitleDisplayMode="inline"
       toast={toast}
-      toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
+      // From the share sheet closing ends the script, which would cut off playback.
+      interactiveDismissDisabled={!!busy}
+      toolbar={{ confirmationAction: <Button title="Done" disabled={!!busy} action={() => dismiss()} /> }}
     >
       <Section>
         <VStack spacing={8} frame={{ maxWidth: "infinity" }} padding={{ vertical: 6 }}>
@@ -43,71 +68,73 @@ function MediaSheet({ uri }: { uri: string }) {
         <BusyRow text={busy} />
       </Section>
 
-      <Section>
+      <Section footer={<Text>Plays on exactly these speakers, the first one leads. A number after a name is the volume it gets.</Text>}>
         <Toggle title="Shuffle" value={shuffle} onChanged={setShuffle} />
         <Toggle title="Loop" value={loop} onChanged={setLoop} />
-      </Section>
-
-      <Section header={<Text>Play</Text>} footer={<Text>The first selected speaker leads the group. “Keep” leaves a speaker’s volume as it is.</Text>}>
-        <Button
-          action={async () => {
-            const chosen = await selectSpeakers(speakers)
-            if (chosen) setSpeakers(chosen)
-          }}
-        >
+        <Button disabled={loading} action={pick}>
           <HStack>
             <Text foregroundStyle="label">Speakers</Text>
             <Spacer />
-            <Text foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="trailing">{describeSpeakers(speakers)}</Text>
+            <VStack alignment="trailing">
+              <Text foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="trailing">{loading ? "Looking…" : describeSpeakers(speakers)}</Text>
+              {current ? <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{`Playing ${current.title}`.trim()}</Text> : null}
+            </VStack>
             <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
           </HStack>
         </Button>
         <Button
           title="Play"
           systemImage="play.circle.fill"
+          disabled={loading}
           action={async () => {
-            let chosen = speakers
-            if (chosen.length === 0) {
-              const picked = await selectSpeakers(chosen)
-              if (!picked) return
-              chosen = picked
-              setSpeakers(picked)
-            }
+            const target = speakers.length ? speakers : await pick()
+            if (!target) return
+            // Keeps the row from jumping to another group once the playing state changes.
+            setChosen(target)
             await run("Play", async (status) => {
-              show(await playOnSpeakers(chosen, media, { shuffle, loop, onStatus: status }))
+              show(await playOnSpeakers(target, media, { shuffle, loop, exact: true, onStatus: status }))
               afterPlay()
+              loadPlaying()
             })
           }}
         />
       </Section>
 
-      <Section header={<Text>Scenarios</Text>} footer={<Text>A scenario saves this item together with its speakers, so a Shortcut can start it.</Text>}>
-        {scenarios.map((sc) => (
-          <Button key={sc.id} action={() => openScenario(sc)}>
-            <HStack>
-              <Text foregroundStyle="label">{sc.name}</Text>
-              <Spacer />
-              <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
-            </HStack>
-          </Button>
-        ))}
-        <Button title="New scenario" systemImage="plus.rectangle.on.rectangle" action={() => newScenario(media)} />
-      </Section>
-
       <Section>
+        {saved ? null : (
+          <Button
+            title="Save to library"
+            systemImage="plus.circle"
+            action={() => {
+              saveMedia(media)
+              show("Saved")
+            }}
+          />
+        )}
+        <Menu title="Create iOS Shortcut" systemImage="plus.app">
+          <Button title="On these speakers" systemImage="hifispeaker.2" action={shortcutOnSpeakers} />
+          <Button title="On whatever is playing" systemImage="waveform" action={() => shortcut({ on: "playing", shuffle, loop })} />
+          {playable.length ? (
+            <Menu title="With a scenario" systemImage="play.square.stack">
+              {playable.map((sc) => <Button key={sc.id} title={sc.name} action={() => shortcut({ id: sc.id })} />)}
+            </Menu>
+          ) : null}
+        </Menu>
         <Button title="Open in Spotify" systemImage="arrow.up.forward.app" action={() => Safari.openURL(spotify.webUrl(media.uri))} />
-        <Button
-          title="Remove from library"
-          systemImage="trash"
-          role="destructive"
-          action={async () => {
-            const message = scenarios.length ? `${scenarios.length} scenario${scenarios.length > 1 ? "s" : ""} using it will be deleted too.` : "It can be added again later."
-            if (await Dialog.confirm({ title: `Remove “${media.name}”?`, message })) {
-              removeMedia(media.uri)
-              dismiss()
-            }
-          }}
-        />
+        {saved ? (
+          <Button
+            title="Remove from library"
+            systemImage="trash"
+            role="destructive"
+            action={async () => {
+              const message = scenarios.length ? `${scenarios.length} scenario${scenarios.length > 1 ? "s" : ""} using it will be deleted too.` : "It can be added again later."
+              if (await Dialog.confirm({ title: `Remove “${media.name}”?`, message })) {
+                removeMedia(media.uri)
+                dismiss()
+              }
+            }}
+          />
+        ) : null}
       </Section>
     </List>
   )

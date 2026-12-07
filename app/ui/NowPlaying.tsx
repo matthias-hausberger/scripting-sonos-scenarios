@@ -186,6 +186,15 @@ function NowPlayingSheet() {
           </Menu>
         ) : null}
       </Section>
+      <Section>
+        <Button
+          title="Open Sonos"
+          systemImage="arrow.up.forward.app"
+          action={async () => {
+            if (!(await Safari.openURL("sonos-2://"))) await Dialog.alert({ title: "Could not open Sonos", message: "Is the Sonos app installed?" })
+          }}
+        />
+      </Section>
     </List>
   )
 }

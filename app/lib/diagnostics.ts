@@ -155,7 +155,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
     return `cover url: ${np.imageUrl ?? "none"}\nlocal file: ${np.coverPath ?? "none"}\ndecodes as image: ${img ? `yes (${img.width}x${img.height})` : "no"}\nshared folder: ${FileManager.appGroupDocumentsDirectory}`
   })
   for (const sc of state.scenarios) {
-    for (const st of playSteps(sc)) {
+    for (const st of playSteps(sc).filter((x) => x.where === "speakers")) {
       const missing = st.speakers.filter((m) => !topology.some((t) => t.uuid === m.uuid))
       if (missing.length) {
         findings.push({

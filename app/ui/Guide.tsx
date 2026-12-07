@@ -54,7 +54,7 @@ function Guide() {
           lines={[
             "Open a scenario → Share scenario (AirDrop, Messages). The link contains the scenario and its items.",
             "On the other phone open the link (it asks to open Scripting) and tap Import.",
-            "Or use Share as file and, on the other phone, share the file to Scripting. Turn on Files in the script’s Intent settings once.",
+            "Or use Share as file and, on the other phone, share the file to Scripting.",
             "Settings → Share and import → Share my setup sends everything at once.",
           ]}
         />
@@ -63,8 +63,8 @@ function Guide() {
       <Section header={<Text>Share from Spotify</Text>}>
         <Steps
           lines={[
-            `Once: in Scripting open “${Script.name}” → Intent settings and turn on URLs and Text.`,
             "In Spotify: Share → More (⋯) → Scripting → this script.",
+            "Choose speakers and tap Play (this also saves the item), or only Save to library.",
             "Or copy the link and use Add from Spotify → Paste link.",
           ]}
         />

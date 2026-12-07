@@ -4,7 +4,7 @@
 import { Script } from "scripting"
 import { errorMessage, logger } from "./log"
 import { getState, saveMedia, saveScenario } from "./store"
-import { playSteps } from "./steps"
+import { mediaOf } from "./steps"
 import { publicInfo } from "./spotify"
 import { MediaRef, Scenario } from "./types"
 
@@ -19,7 +19,7 @@ export interface Bundle {
 }
 
 export function bundleForScenario(sc: Scenario): Bundle {
-  const library = playSteps(sc).map((s) => s.media)
+  const library = mediaOf(sc)
   return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: [sc], library }
 }
 

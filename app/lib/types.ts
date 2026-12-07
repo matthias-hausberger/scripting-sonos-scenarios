@@ -80,11 +80,22 @@ export type GroupTarget =
   /** A group the user picked (`uuid` is its leader); resolved to the current group when the step runs. */
   | { kind: "group"; uuid: string }
 
+export type PlayAction = "play" | "pause" | "toggle"
+
+/** `playing` and `allPlaying` look at what plays when the step runs; `allPlaying` only pauses or toggles. */
+export type PlayWhere = "speakers" | "playing" | "allPlaying"
+
 export interface PlayStep {
   type: "play"
-  /** The speakers to play on, the first one leads the group. */
+  /** `toggle` pauses when the target is playing and starts it otherwise. */
+  action: PlayAction
+  where: PlayWhere
+  /** For `where: "speakers"`; the first one leads the group. */
   speakers: SpeakerVolume[]
-  media: MediaRef
+  /** What to play. With `keepCurrent` only used when there is nothing to continue. */
+  media?: MediaRef
+  /** Continue what the speakers have instead of switching to `media`. */
+  keepCurrent: boolean
   shuffle: boolean
   loop: boolean
   /** Pause all speakers that are not selected and take them out of the group. */
@@ -99,7 +110,6 @@ export type Step =
   | { type: "leave"; speaker: string }
   /** `all` changes every speaker of the target group, a specific speaker ignores the target. */
   | { type: "volume"; target: GroupTarget; speaker: "all" | string; mode: "set" | "change"; value: number }
-  | { type: "pause"; target: GroupTarget }
 
 /** A named, shareable list of steps; Shortcuts and widgets start it by name. */
 export interface Scenario {

@@ -61,6 +61,18 @@ export async function copy(text: string) {
   HapticFeedback.lightImpact()
 }
 
+const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
+
+/** Copies the config a Shortcut passes in and offers to open the prepared iOS Shortcut. */
+export async function offerShortcut(config: string) {
+  await copy(config)
+  if (await Dialog.confirm({
+    title: "Config copied",
+    message: "The config has been pasted to your clipboard. Open the iOS Shortcut and paste it when it asks for the config.",
+    confirmLabel: "Open Shortcut",
+  })) Safari.openURL(SHORTCUT_URL)
+}
+
 export function useLogVersion(): number {
   const [version, setVersion] = useState(getLog().length)
   useEffect(() => subscribeLog(() => setVersion((v) => v + 1)), [])

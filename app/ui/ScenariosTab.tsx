@@ -3,14 +3,13 @@ import { afterPlay } from "../lib/liveactivityStart"
 import { playScenario } from "../lib/play"
 import { coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
 import { bundleForScenario, saveBundleFile, shareLink } from "../lib/share"
+import { playStep, startsMusic } from "../lib/steps"
 import { deleteScenario, getState, newId, saveScenario, useStore } from "../lib/store"
 import { MediaRef, Scenario, Step } from "../lib/types"
 import { addMedia } from "./AddMedia"
-import { BusyRow, Cover, KIND_LABEL, Prompt, copy, presentSheet, useBusy, useToast } from "./common"
+import { BusyRow, Cover, KIND_LABEL, Prompt, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
 import { openSettings } from "./Settings"
-import { STEP_ICON, STEP_LABEL, editStep } from "./StepEditor"
-
-const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
+import { STEP_ICON, STEP_LABEL, editStep, stepIcon } from "./StepEditor"
 
 /** What a Shortcut passes in. Only the id, so renaming the scenario does not break the shortcut. */
 export function shortcutInfo(sc: Scenario): string {
@@ -27,9 +26,7 @@ export function openScenario(scenario: Scenario): Promise<void> {
 
 /** Opens the editor for a new scenario. With `media` it starts with a play step for it. */
 export function newScenario(media?: MediaRef): Promise<Scenario | undefined> {
-  const steps: Step[] = media
-    ? [{ type: "play", speakers: getState().settings.quickSpeakers, media, shuffle: false, loop: false, pauseOthers: false }]
-    : []
+  const steps: Step[] = media ? [playStep({ speakers: getState().settings.quickSpeakers, media })] : []
   return editScenario({ id: newId("sc"), name: media?.name ?? "", steps }, true)
 }
 
@@ -120,15 +117,6 @@ function ScenarioSheet({ id }: { id: string }) {
   const sc = s.scenarios.find((x) => x.id === id)
   if (!sc) return <List navigationTitle="Scenario" toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}><Text>Deleted</Text></List>
 
-  async function createShortcut() {
-    await copy(shortcutInfo(sc!))
-    if (await Dialog.confirm({
-      title: "Config copied",
-      message: "The config has been pasted to your clipboard. Open the iOS Shortcut and paste it when it asks for the config.",
-      confirmLabel: "Open Shortcut",
-    })) Safari.openURL(SHORTCUT_URL)
-  }
-
   return (
     <List
       navigationTitle={sc.name}
@@ -152,14 +140,14 @@ function ScenarioSheet({ id }: { id: string }) {
       <Section header={<Text>{`Steps (${sc.steps.length})`}</Text>}>
         {sc.steps.map((st, i) => (
           <HStack key={String(i)} alignment="top">
-            <Image systemName={STEP_ICON[st.type]} foregroundStyle="systemGreen" frame={{ width: 28 }} />
+            <Image systemName={stepIcon(st)} foregroundStyle="systemGreen" frame={{ width: 28 }} />
             <Text font="subheadline">{describeStep(st)}</Text>
             <Spacer />
           </HStack>
         ))}
       </Section>
       <Section header={<Text>Shortcuts</Text>} footer={<Text>The shortcut starts this scenario by its id, so renaming the scenario does not break it.</Text>}>
-        <Button title="Create iOS Shortcut" systemImage="plus.app" action={createShortcut} />
+        <Button title="Create iOS Shortcut" systemImage="plus.app" action={() => offerShortcut(shortcutInfo(sc))} />
         <Button title="Share scenario (AirDrop, Messages)" systemImage="square.and.arrow.up" action={() => ShareSheet.present([shareLink(bundleForScenario(sc))])} />
         <Button
           title="Share as file"
@@ -192,19 +180,17 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
 
   const setSteps = (steps: Step[]) => setSc({ ...sc, steps })
 
+  /** Only one step of a scenario may start music; `i` is the step being edited. */
+  const canPlay = (i: number) => !sc.steps.some((x, j) => j !== i && x.type === "play" && startsMusic(x))
+
   async function addStep(type: Step["type"]) {
-    let step = newStep(type)
-    if (step.type === "play") {
-      const media = await pickMedia()
-      if (!media) return
-      step = { ...step, media }
-    }
-    const edited = await editStep(step)
+    const allowed = canPlay(sc.steps.length)
+    const edited = await editStep(newStep(type, allowed), allowed)
     if (edited) setSteps([...sc.steps, edited])
   }
 
   async function changeStep(i: number) {
-    const edited = await editStep(sc.steps[i])
+    const edited = await editStep(sc.steps[i], canPlay(i))
     if (edited) setSteps(sc.steps.map((x, j) => (j === i ? edited : x)))
   }
 
@@ -223,7 +209,7 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
     if (clash) return void Dialog.alert({ title: "Name already used", message: `Another scenario is called “${clash.name}”.` })
     if (sc.steps.length === 0) return void Dialog.alert({ title: "No steps", message: "Add at least one step." })
     for (const st of sc.steps) {
-      if (st.type === "play" && st.speakers.length === 0) return void Dialog.alert({ title: "Choose speakers", message: "A play step needs at least one speaker." })
+      if (st.type === "play" && st.where === "speakers" && st.speakers.length === 0) return void Dialog.alert({ title: "Choose speakers", message: "A play step needs at least one speaker." })
     }
     saveScenario({ ...sc, name })
     dismiss(sc)
@@ -263,14 +249,14 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
             }}
           >
             <HStack alignment="top">
-              <Image systemName={STEP_ICON[st.type]} foregroundStyle="systemGreen" frame={{ width: 28 }} />
+              <Image systemName={stepIcon(st)} foregroundStyle="systemGreen" frame={{ width: 28 }} />
               <Text font="subheadline" foregroundStyle="label">{describeStep(st)}</Text>
               <Spacer />
             </HStack>
           </Button>
         ))}
         <Menu title="Add step" systemImage="plus">
-          {(["play", "join", "leave", "volume", "pause"] as Step["type"][]).map((t) => (
+          {(["play", "join", "leave", "volume"] as Step["type"][]).map((t) => (
             <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => addStep(t)} />
           ))}
         </Menu>

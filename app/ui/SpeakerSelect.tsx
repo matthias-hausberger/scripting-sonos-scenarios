@@ -1,10 +1,16 @@
-import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, Toggle, VStack, useState } from "scripting"
+import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, Toggle, VStack, useEffect, useState } from "scripting"
+import { PlayingGroup, currentlyPlaying } from "../lib/play"
 import { speakerName, updateSettings, useStore } from "../lib/store"
 import { SpeakerVolume } from "../lib/types"
 import { presentSheet } from "./common"
 
+/** True when the selection is exactly the speakers of the group. */
+export function isSameGroup(g: PlayingGroup, speakers: SpeakerVolume[]): boolean {
+  return g.members.length === speakers.length && g.members.every((m) => speakers.some((x) => x.uuid === m.uuid))
+}
+
 /**
- * Lets the user choose speakers and, per speaker, a volume (0–100) or “keep”. The first selected speaker leads
+ * Lets the user choose speakers (a playing group as a whole, or any combination) and, per speaker, a volume (0–100) or “keep”. The first selected speaker leads
  * the group. Resolves with the selection (also remembered as the default for new play steps), or undefined.
  */
 export function selectSpeakers(initial: SpeakerVolume[]): Promise<SpeakerVolume[] | undefined> {
@@ -17,6 +23,15 @@ function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
   const [members, setMembers] = useState<SpeakerVolume[]>(initial)
   const speakers = s.speakers.filter((x) => !x.invisible)
   const indexOf = (uuid: string) => members.findIndex((m) => m.uuid === uuid)
+  const [playing, setPlaying] = useState<PlayingGroup[]>([])
+  useEffect(() => {
+    currentlyPlaying().then(setPlaying, () => {})
+  }, [])
+
+  /** Replaces the selection with the group; volumes already set for its speakers stay. */
+  function choose(g: PlayingGroup) {
+    setMembers(g.members.map((m) => ({ uuid: m.uuid, volume: members.find((x) => x.uuid === m.uuid)?.volume ?? null })))
+  }
 
   function toggle(uuid: string) {
     setMembers(indexOf(uuid) >= 0 ? members.filter((m) => m.uuid !== uuid) : [...members, { uuid, volume: null }])
@@ -46,6 +61,23 @@ function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
         confirmationAction: <Button title="Done" action={done} />,
       }}
     >
+      {playing.length ? (
+        <Section header={<Text>Currently playing</Text>}>
+          {playing.map((g) => (
+            <Button key={g.members[0].uuid} action={() => choose(g)}>
+              <HStack>
+                <Image systemName={isSameGroup(g, members) ? "checkmark.circle.fill" : "circle"} foregroundStyle={isSameGroup(g, members) ? "systemGreen" : "tertiaryLabel"} />
+                <VStack alignment="leading">
+                  <Text foregroundStyle="label">{g.members.map((m) => m.name).join(" + ")}</Text>
+                  {g.title ? <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{g.title}</Text> : null}
+                </VStack>
+                <Spacer />
+              </HStack>
+            </Button>
+          ))}
+        </Section>
+      ) : null}
+
       <Section
         header={<Text>Speakers</Text>}
         footer={<Text>The first selected speaker leads the group. Long-press a selected speaker to make it the leader.</Text>}

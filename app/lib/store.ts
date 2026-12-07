@@ -1,6 +1,6 @@
 import { useEffect, useState } from "scripting"
 import { setVerbose } from "./log"
-import { mediaUrisOf } from "./steps"
+import { mediaUrisOf, upgradeScenario } from "./steps"
 import { MediaRef, Scenario, Settings, SonosFavorite, SonosSpeaker } from "./types"
 
 export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
@@ -30,6 +30,8 @@ export interface State {
   favorites: SonosFavorite[]
   /** Coordinator the app last started playback on; the Now Playing bar prefers it. */
   lastCoordinator: string | null
+  /** Leaders of the groups paused last; a toggle starts these again. */
+  lastPaused: string[]
   spotifyConnected: boolean
 }
 
@@ -41,6 +43,7 @@ const K = {
   speakersScannedAt: "v2.speakersScannedAt",
   favorites: "v2.favorites",
   lastCoordinator: "v2.lastCoordinator",
+  lastPaused: "v2.lastPaused",
 }
 
 function emptyState(): State {
@@ -52,6 +55,7 @@ function emptyState(): State {
     speakersScannedAt: null,
     favorites: [],
     lastCoordinator: null,
+    lastPaused: [],
     spotifyConnected: false,
   }
 }
@@ -69,12 +73,13 @@ export function init(spotifyConnected: boolean) {
   state = {
     settings: { ...defaultSettings(), ...(stored ?? {}) },
     // Fields added later get defaults, so older saved scenarios keep working.
-    scenarios: Storage.get<Scenario[]>(K.scenarios) ?? [],
+    scenarios: (Storage.get<Scenario[]>(K.scenarios) ?? []).map(upgradeScenario),
     library: Storage.get<MediaRef[]>(K.library) ?? [],
     speakers: Storage.get<SonosSpeaker[]>(K.speakers) ?? [],
     speakersScannedAt: Storage.get<number>(K.speakersScannedAt),
     favorites: Storage.get<SonosFavorite[]>(K.favorites) ?? [],
     lastCoordinator: Storage.get<string>(K.lastCoordinator),
+    lastPaused: Storage.get<string[]>(K.lastPaused) ?? [],
     spotifyConnected,
   }
   setVerbose(state.settings.debug)
@@ -134,6 +139,11 @@ export function setLastCoordinator(uuid: string) {
   persist(K.lastCoordinator, uuid)
 }
 
+export function setLastPaused(uuids: string[]) {
+  state = { ...state, lastPaused: uuids }
+  persist(K.lastPaused, uuids)
+}
+
 export function setSpotifyConnected(connected: boolean) {
   state = { ...state, spotifyConnected: connected }
   emit()
@@ -144,7 +154,7 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 }
 
 export function saveScenario(scenario: Scenario, stamp = true) {
-  const next = { ...scenario, updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
+  const next = { ...upgradeScenario(scenario), updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
   state = { ...state, scenarios: upsert(state.scenarios, next) }
   persist(K.scenarios, state.scenarios)
   emit()

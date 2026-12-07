@@ -73,13 +73,17 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 - **Library:** saved Spotify playlists, albums and songs (Home tab).
 - **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
-  - *Play*: an item from the library on chosen speakers (first = leader) with a volume per speaker or “keep”, plus shuffle, loop and “pause other speakers”.
+  - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
+    - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
+    - *What*: switch to a library item (with shuffle and loop), or continue the current music, optionally with an item for when there is nothing to continue.
+    - “Pause other speakers” for chosen speakers.
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
   - *Set or change volume*: set 0–100 or change by ±N, for one speaker or all speakers of a group.
-  - *Pause speakers*: whatever is playing, a speaker or group, or **all speakers that are playing** (every playing group, even with different songs).
 
-  A step’s **speaker or group** is “whatever is playing now”, “all speakers that are playing” (pause and volume only), a group (listed by its speakers’ names) or a single speaker (its current group). “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used.
+  A step’s **speaker or group** is “whatever is playing now”, “all speakers that are playing” (volume only), a group (listed by its speakers’ names) or a single speaker (its current group). “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used.
+
+Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same screen: shuffle, loop, speakers (the first playing speaker or group is preselected) and play. Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
 
 The **Now playing** block at the bottom of the Home tab controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
 
@@ -89,6 +93,8 @@ In the app: open a scenario → **Create iOS Shortcut**. The config is copied to
 
 - JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
+- Scenario with a different item: `{"action":"play","id":"sc-…","media":"https://open.spotify.com/album/…"}`. The link replaces what the scenario plays, for this run only.
+- Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. `action` can also be `pause` or `toggle`. The play screen’s **Create iOS Shortcut** writes this config for you.
 - Commands without a scenario (names are speaker names, `to` / `target` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","speaker":"all","change":-10}`, `{"action":"volume","speaker":"Kitchen","set":30}`.
 - `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
 - `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
@@ -105,7 +111,7 @@ Both show **where music plays** and give you **previous, play/pause, next and vo
 
 ## Sharing between devices
 
-Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Scenarios?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
+Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Scenarios?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
 
 ## Reporting a problem
 
