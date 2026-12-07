@@ -76,7 +76,8 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
   - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
     - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
     - *What*: switch to a library item (with shuffle and loop), or continue the current music, optionally with an item for when there is nothing to continue.
-    - “Pause other speakers” for chosen speakers.
+    - For chosen speakers, *when it starts* (play, toggle): “Pause other speakers” pauses everything not selected and takes it out of the group.
+    - For chosen speakers, *when it pauses* (pause, toggle): “Pause the whole group” (on by default) pauses every speaker of the group a chosen speaker plays in. Off, only the chosen speakers go silent: they leave the group and the others keep playing. Starting again does not put them back into that group.
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
   - *Set or change volume*: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
@@ -96,12 +97,44 @@ In the app: open a scenario → **Create iOS Shortcut**. The config is copied to
 - JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
 - Scenario with a different item: `{"action":"play","id":"sc-…","media":"https://open.spotify.com/album/…"}`. The link replaces what the scenario plays, for this run only.
-- Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. `action` can also be `pause` or `toggle`. The play screen’s **Create iOS Shortcut** writes this config for you.
+- Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. `action` can also be `pause` or `toggle`; with `"wholeGroup":false` they silence only the named speakers (these leave their group, the others keep playing). The play screen’s **Create iOS Shortcut** writes this config for you.
 - Commands without a scenario (names are speaker names, `to` / `on` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","on":"playing","change":-10}` (`"on":"all"` for everything that plays), `{"action":"volume","speakers":[{"name":"Kitchen","set":30},{"name":"Bath","set":15}]}`. The older `{"action":"volume","speaker":"all","change":-10}` still works.
 - `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
+- `{"action":"status","speaker":"Pool Porch"}` (name or uuid) or `status` for everything returns the live state as JSON, see [Status and if-then Shortcuts](#status-and-if-then-shortcuts).
 - `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 1. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
 The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead.
+
+## Status and if-then Shortcuts
+
+Scenarios tab → **Create iOS Shortcut directly** → **Get status info** writes the config and can show the current answer. For one speaker:
+
+```json
+{"name":"Pool Porch","uuid":"RINCON_…","situation":"elsewhere","state":"stopped","volume":20,
+ "grouped":false,"role":"alone","coordinator":"Pool Porch","members":["Pool Porch"],
+ "title":"","artist":"","album":"","anythingPlaying":true,"playingSpeakers":["Kitchen"]}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `situation` | `playing` (this speaker plays), `elsewhere` (it does not, but another group does), `idle` (nothing plays) |
+| `state` | `playing`, `paused` or `stopped`, of the speaker's group |
+| `volume` | 0–100 of this speaker, `null` if it could not be read |
+| `grouped`, `role` | whether it is in a group; `alone`, `leader` or `member` |
+| `coordinator`, `members` | names of the group leader and of all speakers in the group |
+| `title`, `artist`, `album` | what the group has loaded |
+| `anythingPlaying`, `playingSpeakers` | the whole household |
+
+Without `speaker` the answer has `anythingPlaying`, `playingSpeakers`, `groups` and `speakers`, a dictionary by speaker name with the entries above (in Shortcuts, key `speakers.Pool Porch.volume`).
+
+Example, one button for a pool speaker. Use **Scripting › Run Intent Script** with the config in **Texts**, then **Get Dictionary from Input** and **Get Dictionary Value**:
+
+1. Run `{"action":"status","speaker":"Pool Porch"}`.
+2. If `situation` is `playing`: `{"action":"pause","speakers":["Pool Porch"],"wholeGroup":false}`
+3. Otherwise, if `situation` is `elsewhere`: `{"action":"join","speaker":"Pool Porch","to":"playing"}`
+4. Otherwise: `{"action":"play","speakers":["Pool Porch"],"media":"https://open.spotify.com/playlist/…"}`
+
+Without `"wholeGroup":false`, pausing a grouped speaker also pauses the others. On failure the answer is a text starting with `Error:` instead of JSON.
 
 ## Widget and Live Activity
 

@@ -36,9 +36,23 @@ function Guide() {
           ]}
         />
         <Text font="caption" foregroundStyle="secondaryLabel">Scenarios can also add or remove speakers and change volumes; build them with “Change groups or volume…”.</Text>
-        <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “status”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
         <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL("shortcuts://")} />
       </Section>
+      <Section header={<Text>If-then Shortcuts</Text>} footer={<Text>Example: one button for the pool speaker. On failure the answer is a text starting with “Error:”.</Text>}>
+        <Steps
+          lines={[
+            "Get the config: Scenarios → Create iOS Shortcut directly → Get status info → choose the speaker.",
+            "In Shortcuts add Run Intent Script (Scripting) with this script and the config in Texts.",
+            "Add Get Dictionary from Input, then Get Dictionary Value for “situation”.",
+            "If it is “playing”: run a Pause config for the speaker with “Pause the whole group” turned off.",
+            "Otherwise, if “situation” is “elsewhere”: run an Add speaker to a group config (to whatever is playing).",
+            "Otherwise (“idle”): run a Play config for the speaker.",
+          ]}
+        />
+        <Text font="caption" foregroundStyle="secondaryLabel">Other values: “state” (playing, paused, stopped), “volume” (0–100), “grouped”, “coordinator”, “members”, “title”, “artist”, “album”, “anythingPlaying” and “playingSpeakers”.</Text>
+      </Section>
+
       <Section header={<Text>Widget and Live Activity</Text>} footer={<Text>The widget and the Live Activity show where music plays and give you previous, play/pause, next and volume buttons. They do not show the song: iOS does not let the script keep them current in the background.</Text>}>
         <Steps
           lines={[

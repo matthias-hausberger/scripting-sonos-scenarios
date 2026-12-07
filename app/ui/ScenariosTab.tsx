@@ -1,6 +1,6 @@
-import { Button, HStack, Image, List, Menu, Navigation, Script, Section, Spacer, Text, TextField, VStack, useState } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, Picker, Script, Section, Spacer, Text, TextField, VStack, useState } from "scripting"
 import { afterPlay } from "../lib/liveactivityStart"
-import { playScenario } from "../lib/play"
+import { getStatus, playScenario } from "../lib/play"
 import { commandFor, coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
 import { bundleForScenario, saveBundleFile, shareLink } from "../lib/share"
 import { playStep, startsMusic } from "../lib/steps"
@@ -73,6 +73,49 @@ function DirectShortcut({ initial }: { initial: Step }) {
         <Text font="caption" foregroundStyle="secondaryLabel" textSelection>{config}</Text>
         <Button title="Copy config" systemImage="doc.on.doc" action={async () => { await copy(config); show("Copied") }} />
         <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL(SHORTCUT_URL)} />
+      </Section>
+    </List>
+  )
+}
+
+/** Config for a Shortcut that asks for the state of one speaker or of all, with a preview of the answer. */
+function StatusShortcut() {
+  const s = useStore()
+  const dismiss = Navigation.useDismiss()
+  const { toast, show } = useToast()
+  const { busy, run } = useBusy()
+  const [uuid, setUuid] = useState("")
+  const [output, setOutput] = useState("")
+  const config = JSON.stringify({ action: "status", speaker: uuid || undefined })
+  return (
+    <List
+      navigationTitle="Status info"
+      navigationBarTitleDisplayMode="inline"
+      toast={toast}
+      toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
+    >
+      <Section footer={<Text>{uuid ? "State, volume and group of this speaker, and whether music plays anywhere." : "Every speaker and group, with state, volume and track."}</Text>}>
+        <Picker title="Status of" pickerStyle="menu" value={uuid} onChanged={(v: string) => { setUuid(v); setOutput("") }}>
+          <Text tag="">All speakers</Text>
+          {s.speakers.filter((x) => !x.invisible).map((sp) => (
+            <Text key={sp.uuid} tag={sp.uuid}>{sp.name}</Text>
+          ))}
+        </Picker>
+      </Section>
+      <Section header={<Text>Config</Text>} footer={<Text>In Shortcuts add Scripting › Run Intent Script, choose this script and paste the config into Texts. Then add Get Dictionary from Input to read the answer. Settings → Help and diagnostics → Help has an example.</Text>}>
+        <Text font="caption" foregroundStyle="secondaryLabel" textSelection>{config}</Text>
+        <Button title="Copy config" systemImage="doc.on.doc" action={async () => { await copy(config); show("Copied") }} />
+        <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL("shortcuts://")} />
+      </Section>
+      <Section header={<Text>Output</Text>}>
+        <BusyRow text={busy} />
+        <Button
+          title="Show current output"
+          systemImage="eye"
+          action={() => run("Reading status", async () => setOutput(JSON.stringify(await getStatus(uuid || undefined), null, 2)))}
+        />
+        {output ? <Text font="caption" foregroundStyle="secondaryLabel" textSelection>{output}</Text> : null}
+        {output ? <Button title="Copy output" systemImage="doc.on.doc" action={async () => { await copy(output); show("Copied") }} /> : null}
       </Section>
     </List>
   )
@@ -165,9 +208,10 @@ export function ScenariosTab() {
           </Button>
         </Section>
       ) : null}
-      <Section footer={<Text>An alternative to a scenario: define a single action and put its config straight into an iOS Shortcut or NFC automation.</Text>}>
+      <Section footer={<Text>An alternative to a scenario: define a single action and put its config straight into an iOS Shortcut or NFC automation, or ask for status info to branch on.</Text>}>
         <Menu title="Create iOS Shortcut directly" systemImage="plus.app" font="subheadline">
           {STEP_TYPES.map((t) => <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => directShortcut(t)} />)}
+          <Button title="Get status info" systemImage="info.circle" action={() => presentSheet(<StatusShortcut />)} />
         </Menu>
       </Section>
     </List>

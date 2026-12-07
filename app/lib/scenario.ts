@@ -22,10 +22,11 @@ export function describeWhere(step: PlayStep): string {
 
 function describePlay(step: PlayStep): string {
   const where = describeWhere(step)
-  if (step.action === "pause") return `Pause ${where}`
+  const only = step.where === "speakers" && step.wholeGroup === false
+  if (step.action === "pause") return `Pause ${only ? "only " : ""}${where}`
   const item = step.media ? `“${step.media.name}”` : "nothing chosen"
   const content = !step.keepCurrent ? item : step.media ? `current music, or ${item}` : "current music"
-  const flags = `${step.shuffle && step.media ? ", shuffle" : ""}${step.loop && step.media ? ", loop" : ""}${step.pauseOthers && step.where === "speakers" ? ", pause others" : ""}`
+  const flags = `${step.shuffle && step.media ? ", shuffle" : ""}${step.loop && step.media ? ", loop" : ""}${step.pauseOthers && step.where === "speakers" ? ", pause others" : ""}${step.action === "toggle" && only ? ", pausing only these" : ""}`
   return `${step.action === "toggle" ? "Toggle" : "Play"} ${content} on ${where}${flags}`
 }
 
@@ -70,7 +71,7 @@ export function commandFor(step: Step): string {
         starts && step.media
           ? { media: webUrl(step.media.uri), keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
           : {}
-      return JSON.stringify({ action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined })
+      return JSON.stringify({ action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined, wholeGroup: step.action !== "play" && step.where === "speakers" && step.wholeGroup === false ? false : undefined })
     }
     case "join":
       return JSON.stringify({ action: "join", speaker: step.speaker, to: step.target.kind === "playing" ? "playing" : step.target.uuid, volume: step.volume ?? undefined })

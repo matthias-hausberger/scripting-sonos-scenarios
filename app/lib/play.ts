@@ -265,16 +265,42 @@ async function pausedTargets(where: PlayStep["where"], topology: SonosSpeaker[])
   return where === "playing" ? groups.slice(0, 1) : groups
 }
 
+async function pauseGroups(step: PlayStep, groups: Group[]): Promise<string> {
+  const only = step.where === "speakers" && step.wholeGroup === false ? step.speakers.map((m) => m.uuid) : null
+  const paused: Group[] = []
+  const removed: SonosSpeaker[] = []
+  for (const g of groups) {
+    const leaving = only ? g.members.filter((m) => only.includes(m.uuid)) : []
+    if (leaving.length === 0 || leaving.length === g.members.length) {
+      await halt(g.coordinator.ip)
+      paused.push(g)
+      continue
+    }
+    // The leader goes last, so the music is handed to a speaker that stays.
+    leaving.sort((a, b) => Number(a.uuid === g.coordinator.uuid) - Number(b.uuid === g.coordinator.uuid))
+    for (const sp of leaving) {
+      await sonos.leaveGroup(sp.ip)
+      await halt(sp.ip).catch((e) => log.debug(`${sp.name} had nothing to pause after leaving`, errorMessage(e)))
+      removed.push(sp)
+    }
+  }
+  if (paused.length) {
+    setLastPaused(paused.map((g) => g.coordinator.uuid))
+    setLastCoordinator(paused[0].coordinator.uuid)
+  }
+  return [
+    paused.length ? `Paused ${paused.map(groupLabel).join(", ")}` : "",
+    removed.length ? `Removed ${removed.map((sp) => sp.name).join(", ")} from the group, the others keep playing` : "",
+  ].filter(Boolean).join("; ")
+}
+
 async function runPlayStep(step: PlayStep, opts: PlayOptions): Promise<string> {
   const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
   const running = await runningTargets(step, topology)
 
   if (step.action === "pause" || (step.action === "toggle" && running.length > 0)) {
     if (running.length === 0) return "Nothing was playing"
-    for (const g of running) await halt(g.coordinator.ip)
-    setLastPaused(running.map((g) => g.coordinator.uuid))
-    setLastCoordinator(running[0].coordinator.uuid)
-    return `Paused ${running.map(groupLabel).join(", ")}`
+    return pauseGroups(step, running)
   }
 
   const options: PlayOptions = { shuffle: step.shuffle, loop: step.loop, keepCurrent: step.keepCurrent, ...opts }
@@ -418,6 +444,7 @@ async function playStepFromCommand(cmd: Record<string, any>, action: PlayStep["a
     shuffle: cmd.shuffle === true,
     loop: cmd.loop === true,
     pauseOthers: cmd.pauseOthers === true,
+    wholeGroup: cmd.wholeGroup === false ? false : undefined,
   })
 }
 
@@ -592,6 +619,58 @@ export async function skipNext(np: NowPlaying): Promise<void> {
   if (ip) await sonos.next(ip)
 }
 
+// ---------------------------------------------------------------- status
+
+const stateWord = (state: string) =>
+  isPlayingState(state) ? "playing" : state === "PAUSED_PLAYBACK" ? "paused" : state === "STOPPED" ? "stopped" : "unknown"
+
+/**
+ * What Shortcuts can branch on, read live from the speakers. Without `uuid` the whole household, with it one
+ * speaker, where `situation` says whether it plays, only others play, or nothing does.
+ */
+export async function getStatus(uuid?: string, allowScan = true) {
+  const topology = await refreshTopology(allowScan)
+  const visible = topology.filter((t) => !t.invisible)
+  const leaders = visible.filter((t) => t.coordinator === t.uuid || !t.coordinator)
+  const groups = await Promise.all(
+    (await transportStates(leaders)).map(async ({ c, state }) => {
+      const { title, artist, album } = await sonos.getTrackInfo(c.ip).catch(() => ({ title: "", artist: "", album: "" }))
+      const members = groupOf(topology, c.uuid)!.members
+      return { coordinator: c, members, state: stateWord(state), title, artist, album }
+    }),
+  )
+  const playing = groups.filter((g) => g.state === "playing")
+  const overall = { anythingPlaying: playing.length > 0, playingSpeakers: playing.flatMap((g) => g.members.map((m) => m.name)) }
+
+  const speakerStatus = async (sp: SonosSpeaker) => {
+    const g = groups.find((x) => x.members.some((m) => m.uuid === sp.uuid))
+    if (!g || g.state === "unknown") throw new Error(`${sp.name} did not answer`)
+    const grouped = g.members.length > 1
+    return {
+      name: sp.name,
+      uuid: sp.uuid,
+      situation: g.state === "playing" ? "playing" : playing.length ? "elsewhere" : "idle",
+      state: g.state,
+      volume: await sonos.getVolume(sp.ip).catch(() => null),
+      grouped,
+      role: !grouped ? "alone" : g.coordinator.uuid === sp.uuid ? "leader" : "member",
+      coordinator: g.coordinator.name,
+      members: g.members.map((m) => m.name),
+      title: g.title,
+      artist: g.artist,
+      album: g.album,
+    }
+  }
+
+  if (uuid) return { ...(await speakerStatus(speakerByUuid(topology, uuid))), ...overall }
+  const speakers = await Promise.all(visible.map((sp) => speakerStatus(sp).catch(() => null)))
+  return {
+    ...overall,
+    groups: groups.map((g) => ({ ...g, coordinator: g.coordinator.name, members: g.members.map((m) => m.name) })),
+    speakers: Object.fromEntries(speakers.flatMap((x) => (x ? [[x.name, x]] : []))),
+  }
+}
+
 // ---------------------------------------------------------------- Shortcuts
 
 /** Finds a scenario by its id (`id`, or `scenario` holding an id). */
@@ -614,7 +693,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
       }
     } else if (text === "" || text.toLowerCase() === "list") {
       cmd = { action: "list" }
-    } else if (["pause", "stop", "next", "previous", "toggle", "volume_up", "volume_down"].includes(text.toLowerCase())) {
+    } else if (["status", "pause", "stop", "next", "previous", "toggle", "volume_up", "volume_down"].includes(text.toLowerCase())) {
       cmd = { action: text.toLowerCase() }
     } else {
       cmd = { action: "play", scenario: text }
@@ -630,6 +709,10 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   if (action === "list") {
     const list = s.scenarios.map((sc) => ({ id: sc.id, name: sc.name }))
     return { ok: true, message: JSON.stringify(list), data: list }
+  }
+  if (action === "status") {
+    const status = await getStatus(cmd.speaker === undefined ? undefined : bySpeaker(cmd.speaker), cmd.allowScan !== false)
+    return { ok: true, message: JSON.stringify(status), data: status }
   }
   const adHoc = !cmd.id && !cmd.scenario && (cmd.speakers !== undefined || cmd.on !== undefined || cmd.media !== undefined)
   if (adHoc && ["play", "pause", "stop", "toggle"].includes(action)) {
@@ -683,5 +766,5 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     else await adjustVolume(np, action === "volume_up" ? VOLUME_STEP : -VOLUME_STEP)
     return { ok: true, message: `${action} on ${np.coordinatorName}` }
   }
-  return { ok: false, message: `Unknown action “${action}”. Use play, list, pause, toggle, next, previous, volume_up, volume_down, join, leave or volume.` }
+  return { ok: false, message: `Unknown action “${action}”. Use play, list, status, pause, toggle, next, previous, volume_up, volume_down, join, leave or volume.` }
 }

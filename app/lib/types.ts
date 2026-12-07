@@ -94,6 +94,11 @@ export interface PlayStep {
   loop: boolean
   /** Pause all speakers that are not selected and take them out of the group. */
   pauseOthers: boolean
+  /**
+   * For pausing chosen speakers. Unless false, their whole group pauses. With false only they fall silent:
+   * they leave the group and the others keep playing.
+   */
+  wholeGroup?: boolean
 }
 
 export interface VolumeStep {

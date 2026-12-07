@@ -147,7 +147,7 @@ function VolumeForm({ step: st, onChange }: { step: VolumeStep; onChange: (s: Vo
 }
 
 function whereHelp(st: PlayStep): string {
-  if (st.where === "speakers") return st.action === "pause" ? "A group is paused as a whole." : "The first speaker leads the group."
+  if (st.where === "speakers") return st.action === "pause" ? "The speakers to pause." : "The first speaker leads the group."
   if (st.where === "allPlaying") return st.action === "toggle" ? "Pauses every playing group. The next run starts those again." : "Pauses every playing group."
   return st.action === "pause"
     ? "The speaker or group that is playing at that moment."
@@ -245,8 +245,19 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
           </Section>
         ) : null}
         {startsMusic(st) && st.where === "speakers" ? (
-          <Section footer={<Text>Pauses every speaker that is not selected and takes it out of the group.</Text>}>
+          <Section
+            header={<Text>When it starts</Text>}
+            footer={<Text>{st.pauseOthers ? "Every speaker that is not selected is paused and taken out of the group." : "Speakers that are not selected are not paused."}</Text>}
+          >
             <Toggle title="Pause other speakers" value={st.pauseOthers} onChanged={(v: boolean) => setStep({ ...st, pauseOthers: v })} />
+          </Section>
+        ) : null}
+        {st.action !== "play" && st.where === "speakers" ? (
+          <Section
+            header={<Text>When it pauses</Text>}
+            footer={<Text>{st.wholeGroup === false ? "Only the selected speakers go silent. One that plays in a group leaves it, and the others keep playing." : "If a selected speaker plays in a group, every speaker of that group is paused."}</Text>}
+          >
+            <Toggle title="Pause the whole group" value={st.wholeGroup !== false} onChanged={(v: boolean) => setStep({ ...st, wholeGroup: v ? undefined : false })} />
           </Section>
         ) : null}
       </>
