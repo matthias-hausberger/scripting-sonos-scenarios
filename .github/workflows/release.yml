@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" app/script.json
+          grep '"version"' app/script.json
+          sh scripts/package.sh
+          cp "dist/Sonos Scenarios.scripting" dist/Sonos-Scenarios.scripting
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Sonos-Scenarios.scripting \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest

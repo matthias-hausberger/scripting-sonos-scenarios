@@ -1,4 +1,4 @@
-import { Button, HStack, Image, List, Menu, Navigation, NavigationLink, Section, Spacer, Text, Toggle } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, NavigationLink, Script, Section, Spacer, Text, Toggle } from "scripting"
 import { updateSettings, useStore } from "../lib/store"
 import { bundleAll, saveBundleFile, shareLink } from "../lib/share"
 import { BusyRow, presentSheet, useBusy } from "./common"
@@ -115,6 +115,14 @@ function Settings() {
         <NavigationLink destination={<DebugScreen />}>
           <Row icon="ladybug" title="Debug" detail={s.settings.debug ? "Verbose" : "Normal"} />
         </NavigationLink>
+      </Section>
+
+      <Section>
+        <HStack>
+          <Text foregroundStyle="secondaryLabel">Version</Text>
+          <Spacer />
+          <Text foregroundStyle="secondaryLabel">{Script.metadata.version}</Text>
+        </HStack>
       </Section>
     </List>
   )

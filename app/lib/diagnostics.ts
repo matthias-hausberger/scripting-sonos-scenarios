@@ -72,7 +72,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
   section("Device and app")
   line(`Report time: ${new Date().toISOString()}`)
   line(`Device: ${Device.model}, ${Device.systemName} ${Device.systemVersion}, locale ${Device.systemLocale}`)
-  line(`Scripting ${Device.appVersion}, script “${Script.name}”, environment ${Script.env}`)
+  line(`Scripting ${Device.appVersion}, script “${Script.name}” v${Script.metadata.version}, environment ${Script.env}`)
 
   // ---- network
   section("Network")
