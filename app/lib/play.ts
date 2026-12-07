@@ -3,12 +3,12 @@ import { playStep, playSteps, startsMusic, withMedia } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
-import { findScenario, getState, markPlayed, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
-import { GroupTarget, MediaRef, NowPlaying, PlayStep, PlayStrategy, Scenario, SonosSpeaker, SpeakerVolume, SpotifyOnSonos, Step } from "./types"
+import { findScenario, getState, markPlayed, markScenarioRun, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
+import { GroupTarget, MediaRef, NowPlaying, PlayStep, PlayStrategy, Scenario, SonosSpeaker, SpeakerVolume, SpotifyOnSonos, Step, VolumeStep } from "./types"
 
 const log = logger("play")
 
-export const VOLUME_STEP = 5
+export const VOLUME_STEP = 1
 
 export function knownIps(): string[] {
   const s = getState()
@@ -175,6 +175,7 @@ export async function playScenario(scenario: Scenario, opts: PlayOptions = {}): 
       throw new Error(`Step ${i + 1} of ${scenario.steps.length} (${step.type}): ${errorMessage(e)}`)
     }
   }
+  markScenarioRun(scenario.id)
   return messages.join("; ")
 }
 
@@ -220,23 +221,12 @@ export async function currentlyPlaying(): Promise<PlayingGroup[]> {
   )
 }
 
-/**
- * The groups a step acts on. `playing` scans the speakers for what is playing right now, whoever started it
- * (this app, the Sonos app, Spotify); with several playing groups the first one found is used. `allPlaying`
- * returns every playing group, possibly none.
- */
-async function resolveGroups(target: GroupTarget, topology: SonosSpeaker[]): Promise<Group[]> {
-  if (target.kind === "allPlaying") return playingGroups(topology)
-  if (target.kind === "playing") {
-    const np = await getNowPlaying(undefined, false)
-    const group = np ? groupOf(topology, np.coordinatorUuid) : null
-    if (!group) throw new Error("Nothing is playing")
-    return [group]
-  }
-  if (!target.uuid) throw new Error("No speaker selected")
-  const group = groupOf(topology, target.uuid)
-  if (!group) throw new Error(`${speakerName(target.uuid)} was not found. Scan for speakers again.`)
-  return [group]
+/** The group of whatever is playing (or the last used one, if paused), whoever started the music. */
+async function playingNow(topology: SonosSpeaker[]): Promise<Group> {
+  const np = await getNowPlaying(undefined, false)
+  const group = np ? groupOf(topology, np.coordinatorUuid) : null
+  if (!group) throw new Error("Nothing is playing")
+  return group
 }
 
 function groupLabel(g: Group): string {
@@ -311,8 +301,7 @@ export async function runStep(step: Step, opts: PlayOptions = {}): Promise<strin
   switch (step.type) {
     case "join": {
       const sp = speakerByUuid(topology, step.speaker)
-      if (step.target.kind === "allPlaying") throw new Error("Adding a speaker needs one group, not all playing speakers")
-      const group = (await resolveGroups(step.target, topology))[0]
+      const group = step.target.kind === "playing" ? await playingNow(topology) : groupOf(topology, speakerByUuid(topology, step.target.uuid).uuid)!
       if (group.members.some((m) => m.uuid === sp.uuid)) {
         if (step.volume !== null) await sonos.setVolume(sp.ip, step.volume)
         return `${sp.name} is already in the group of ${group.coordinator.name}`
@@ -327,17 +316,31 @@ export async function runStep(step: Step, opts: PlayOptions = {}): Promise<strin
       await sonos.leaveGroup(sp.ip)
       return `Removed ${sp.name} from its group`
     }
-    case "volume": {
-      const targets =
-        step.speaker === "all" ? (await resolveGroups(step.target, topology)).flatMap((g) => g.members) : [speakerByUuid(topology, step.speaker)]
-      if (targets.length === 0) return "Nothing is playing"
-      for (const sp of targets) {
-        if (step.mode === "set") await sonos.setVolume(sp.ip, Math.max(0, Math.min(100, Math.round(step.value))))
-        else await sonos.changeVolume(sp.ip, step.value)
-      }
-      return `${step.mode === "set" ? "Set" : "Changed"} volume on ${targets.map((t) => t.name).join(", ")}`
-    }
+    case "volume":
+      return runVolumeStep(step, topology)
   }
+}
+
+async function runVolumeStep(step: VolumeStep, topology: SonosSpeaker[]): Promise<string> {
+  let targets: { sp: SonosSpeaker; value: number }[]
+  if (step.where === "speakers" && !step.wholeGroup) {
+    targets = step.speakers.map((m) => ({ sp: speakerByUuid(topology, m.uuid), value: m.value }))
+    if (targets.length === 0) throw new Error("No speaker selected")
+  } else {
+    const groups =
+      step.where === "allPlaying"
+        ? await playingGroups(topology)
+        : step.where === "playing"
+          ? [await playingNow(topology)]
+          : uniqueGroups(topology, step.speakers.map((m) => speakerByUuid(topology, m.uuid).uuid))
+    targets = groups.flatMap((g) => g.members).map((sp) => ({ sp, value: step.value }))
+  }
+  if (targets.length === 0) return "Nothing is playing"
+  for (const { sp, value } of targets) {
+    if (step.mode === "set") await sonos.setVolume(sp.ip, Math.max(0, Math.min(100, Math.round(value))))
+    else await sonos.changeVolume(sp.ip, value)
+  }
+  return `${step.mode === "set" ? "Set" : "Changed"} volume on ${targets.map((t) => t.sp.name).join(", ")}`
 }
 
 /** The uuid of the speaker a command names (by uuid or name). */
@@ -349,12 +352,45 @@ function bySpeaker(name: unknown): string {
   return sp.uuid
 }
 
-/** An entry of `speakers`: a name, or {"name" or "uuid", "volume"}. The uuid wins, the name is the fallback. */
-function speakerFromCommand(entry: any): SpeakerVolume {
-  if (typeof entry === "string") return { uuid: bySpeaker(entry), volume: null }
+/** The speaker of an entry of `speakers`: a name, or {"name" or "uuid", …}. The uuid wins, the name is the fallback. */
+function speakerOfEntry(entry: any): string {
+  if (typeof entry === "string") return bySpeaker(entry)
   const known = getState().speakers.some((x) => x.uuid === entry?.uuid)
+  return bySpeaker(known ? entry.uuid : entry?.name ?? entry?.uuid)
+}
+
+function speakerFromCommand(entry: any): SpeakerVolume {
   const volume = typeof entry?.volume === "number" ? Math.max(0, Math.min(100, Math.round(entry.volume))) : null
-  return { uuid: bySpeaker(known ? entry.uuid : entry?.name ?? entry?.uuid), volume }
+  return { uuid: speakerOfEntry(entry), volume }
+}
+
+/**
+ * {"on":"playing"|"all"} or {"speakers":[…]}, with "set" or "change" for all or per speaker. The older
+ * {"speaker": name or "all", "target": …} still works; a speaker as target means its whole group.
+ */
+function volumeStepFromCommand(cmd: Record<string, any>): VolumeStep {
+  const entries: any[] = [cmd.speakers ?? []].flat()
+  const mode = typeof cmd.set === "number" || entries.some((e) => typeof e?.set === "number") ? "set" : "change"
+  const amount = (value: unknown): number => {
+    if (typeof value !== "number") throw new Error('Volume needs "set" or "change", e.g. {"action":"volume","on":"playing","change":-10}')
+    return value
+  }
+  const step = (where: VolumeStep["where"], speakers: VolumeStep["speakers"] = [], wholeGroup?: boolean): VolumeStep => ({
+    type: "volume",
+    where,
+    mode,
+    value: where !== "speakers" || wholeGroup ? amount(cmd[mode]) : cmd[mode] ?? speakers[0]?.value ?? 0,
+    speakers,
+    wholeGroup,
+  })
+  if (entries.length) return step("speakers", entries.map((e) => ({ uuid: speakerOfEntry(e), value: amount(e?.[mode] ?? cmd[mode]) })))
+  if (cmd.speaker !== undefined && String(cmd.speaker).toLowerCase() !== "all") {
+    return step("speakers", [{ uuid: bySpeaker(cmd.speaker), value: amount(cmd[mode]) }])
+  }
+  const target = String(cmd.on ?? cmd.target ?? cmd.to ?? "playing").trim()
+  if (target.toLowerCase() === "playing") return step("playing")
+  if (target.toLowerCase() === "all") return step("allPlaying")
+  return step("speakers", [{ uuid: bySpeaker(target), value: amount(cmd[mode]) }], true)
 }
 
 async function mediaFromCommand(link: unknown): Promise<MediaRef> {
@@ -387,29 +423,16 @@ async function playStepFromCommand(cmd: Record<string, any>, action: PlayStep["a
 
 /** Reads a Shortcut JSON command (names instead of ids) as a step. */
 export function stepFromCommand(cmd: Record<string, any>): Step {
-  const target = (value: unknown): GroupTarget => {
-    const key = String(value ?? "playing").trim().toLowerCase()
-    if (key === "playing") return { kind: "playing" }
-    if (key === "all") return { kind: "allPlaying" }
-    return { kind: "speaker", uuid: bySpeaker(value) }
-  }
   switch (String(cmd.action)) {
-    case "join":
-      return { type: "join", speaker: bySpeaker(cmd.speaker), target: target(cmd.to), volume: typeof cmd.volume === "number" ? cmd.volume : null }
+    case "join": {
+      const to = String(cmd.to ?? "playing").trim()
+      const target: GroupTarget = to.toLowerCase() === "playing" ? { kind: "playing" } : { kind: "speaker", uuid: bySpeaker(to) }
+      return { type: "join", speaker: bySpeaker(cmd.speaker), target, volume: typeof cmd.volume === "number" ? cmd.volume : null }
+    }
     case "leave":
       return { type: "leave", speaker: bySpeaker(cmd.speaker) }
-    default: {
-      const all = cmd.speaker === undefined || String(cmd.speaker).toLowerCase() === "all"
-      const set = typeof cmd.set === "number"
-      if (!set && typeof cmd.change !== "number") throw new Error('Volume needs "set" or "change", e.g. {"action":"volume","speaker":"all","change":-10}')
-      return {
-        type: "volume",
-        target: target(cmd.target ?? cmd.to),
-        speaker: all ? "all" : bySpeaker(cmd.speaker),
-        mode: set ? "set" : "change",
-        value: set ? cmd.set : cmd.change,
-      }
-    }
+    default:
+      return volumeStepFromCommand(cmd)
   }
 }
 
@@ -471,41 +494,29 @@ async function playViaConnect(coordinator: SonosSpeaker, media: MediaRef, shuffl
 
 // ---------------------------------------------------------------- now playing and transport
 
-/**
- * The group Now Playing shows: the one that is playing (preferring the one the app last used), or, with
- * `uuid`, exactly the group that speaker belongs to, whatever its state. Controls act on this group only.
- */
-export async function getNowPlaying(uuid?: string, withCover = true): Promise<NowPlaying | null> {
-  const s = getState()
-  const quick = await sonos.topologyFromAny([...new Set(knownIps())])
-  const topology = quick?.speakers ?? s.speakers
-  const coordinators = topology.filter((t) => t.coordinator === t.uuid || !t.coordinator).filter((t) => !t.invisible)
-  if (coordinators.length === 0) return null
+const isPlayingState = (state: string) => state === "PLAYING" || state === "TRANSITIONING"
 
-  let pick: { c: SonosSpeaker; state: string } | undefined
-  const wanted = uuid ? topology.find((t) => t.uuid === uuid) : undefined
-  if (uuid) {
-    const c = wanted ? topology.find((t) => t.uuid === (wanted.coordinator ?? wanted.uuid)) ?? wanted : undefined
-    if (!c) return null
-    pick = { c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") }
-  } else {
-    const states = await Promise.all(
-      coordinators.map(async (c) => ({ c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") })),
-    )
-    const playing = states.filter((x) => x.state === "PLAYING" || x.state === "TRANSITIONING")
-    const preferred = (list: typeof states) => list.find((x) => x.c.uuid === s.lastCoordinator) ?? list[0]
-    pick = preferred(playing) ?? preferred(states.filter((x) => x.c.uuid === s.lastCoordinator && x.state === "PAUSED_PLAYBACK"))
-  }
-  if (!pick) return null
-  const track = await sonos.getTrackInfo(pick.c.ip).catch(() => ({ title: "", artist: "", album: "", imageUrl: undefined }))
-  const group = topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === pick!.c.uuid)
+/** Every visible group leader of the household, from a fresh topology if any speaker answers. */
+async function household(): Promise<{ topology: SonosSpeaker[]; coordinators: SonosSpeaker[] }> {
+  const quick = await sonos.topologyFromAny([...new Set(knownIps())])
+  const topology = quick?.speakers ?? getState().speakers
+  return { topology, coordinators: topology.filter((t) => !t.invisible && (t.coordinator === t.uuid || !t.coordinator)) }
+}
+
+function transportStates(coordinators: SonosSpeaker[]) {
+  return Promise.all(coordinators.map(async (c) => ({ c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") })))
+}
+
+async function nowPlayingOf(topology: SonosSpeaker[], c: SonosSpeaker, state: string, withCover: boolean): Promise<NowPlaying> {
+  const track = await sonos.getTrackInfo(c.ip).catch(() => ({ title: "", artist: "", album: "", imageUrl: undefined }))
+  const group = topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === c.uuid)
   const members = await Promise.all(
     group.map(async (m) => ({ uuid: m.uuid, name: m.name, ip: m.ip, volume: await sonos.getVolume(m.ip).catch(() => 0) })),
   )
   return {
-    coordinatorUuid: pick.c.uuid,
-    coordinatorName: pick.c.name,
-    state: pick.state,
+    coordinatorUuid: c.uuid,
+    coordinatorName: c.name,
+    state,
     title: track.title,
     artist: track.artist,
     album: track.album,
@@ -513,6 +524,45 @@ export async function getNowPlaying(uuid?: string, withCover = true): Promise<No
     coverPath: withCover ? await cacheCover(track.imageUrl) : undefined,
     members,
   }
+}
+
+/**
+ * The group the widget, Live Activity and commands act on: the one that is playing (preferring the one the app
+ * last used), or, with `uuid`, exactly the group that speaker belongs to, whatever its state.
+ */
+export async function getNowPlaying(uuid?: string, withCover = true): Promise<NowPlaying | null> {
+  const { topology, coordinators } = await household()
+  if (coordinators.length === 0) return null
+
+  let pick: { c: SonosSpeaker; state: string } | undefined
+  const wanted = uuid ? topology.find((t) => t.uuid === uuid) : undefined
+  if (uuid) {
+    const c = wanted ? topology.find((t) => t.uuid === (wanted.coordinator ?? wanted.uuid)) ?? wanted : undefined
+    if (!c) return null
+    pick = (await transportStates([c]))[0]
+  } else {
+    const states = await transportStates(coordinators)
+    const last = getState().lastCoordinator
+    const playing = states.filter((x) => isPlayingState(x.state))
+    const preferred = (list: typeof states) => list.find((x) => x.c.uuid === last) ?? list[0]
+    pick = preferred(playing) ?? preferred(states.filter((x) => x.c.uuid === last && x.state === "PAUSED_PLAYBACK"))
+  }
+  return pick ? nowPlayingOf(topology, pick.c, pick.state, withCover) : null
+}
+
+/**
+ * Every playing group, plus those in `keep` (shown before) that are now paused, in the order of `keep`.
+ * With none of these, the last used group if it is paused.
+ */
+export async function listNowPlaying(keep: string[] = [], withCover = true): Promise<NowPlaying[]> {
+  const { topology, coordinators } = await household()
+  const states = await transportStates(coordinators)
+  const last = getState().lastCoordinator
+  let shown = states.filter((x) => isPlayingState(x.state) || (x.state === "PAUSED_PLAYBACK" && keep.includes(x.c.uuid)))
+  if (shown.length === 0) shown = states.filter((x) => x.c.uuid === last && x.state === "PAUSED_PLAYBACK")
+  const rank = (uuid: string) => (keep.includes(uuid) ? keep.indexOf(uuid) : uuid === last ? -1 : keep.length)
+  shown.sort((a, b) => rank(a.c.uuid) - rank(b.c.uuid))
+  return Promise.all(shown.map((x) => nowPlayingOf(topology, x.c, x.state, withCover)))
 }
 
 /** Raises or lowers every speaker of the playing group individually by `delta` (clamped to 0–100). */

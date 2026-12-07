@@ -13,25 +13,35 @@ import {
 import { NextTrackIntent, PreviousTrackIntent, TogglePlayIntent, VolumeDownIntent, VolumeUpIntent } from "./app_intents"
 import { ACTIVITY_NAME, ActivityState } from "./lib/liveactivity"
 
+/** A filled button: the whole shape is the touch target and dims while pressed. */
+function Control({ icon, intent, width = 46, main = false }: { icon: string; intent: any; width?: number; main?: boolean }) {
+  return (
+    <Button intent={intent} buttonStyle="plain">
+      <Image
+        systemName={icon}
+        font={main ? 24 : 19}
+        foregroundStyle={main ? "white" : "label"}
+        frame={{ width, height: 46 }}
+        background={{ style: main ? "systemGreen" : "secondarySystemFill", shape: "capsule" }}
+      />
+    </Button>
+  )
+}
+
+/** Volume sits at the outer edges, well apart from the transport buttons in the middle. */
 function Controls({ state }: { state: ActivityState }) {
   const uuid = state.coordinatorUuid
   return (
-    <HStack spacing={24}>
-      <Button intent={VolumeDownIntent({ uuid })} buttonStyle="plain">
-        <Image systemName="speaker.minus.fill" font={19} />
-      </Button>
-      <Button intent={PreviousTrackIntent({ uuid })} buttonStyle="plain">
-        <Image systemName="backward.fill" font={20} />
-      </Button>
-      <Button intent={TogglePlayIntent({ uuid })} buttonStyle="plain">
-        <Image systemName={state.playing ? "pause.fill" : "play.fill"} font={26} />
-      </Button>
-      <Button intent={NextTrackIntent({ uuid })} buttonStyle="plain">
-        <Image systemName="forward.fill" font={20} />
-      </Button>
-      <Button intent={VolumeUpIntent({ uuid })} buttonStyle="plain">
-        <Image systemName="speaker.plus.fill" font={19} />
-      </Button>
+    <HStack spacing={0} frame={{ maxWidth: "infinity" }}>
+      <Control icon="speaker.minus.fill" intent={VolumeDownIntent({ uuid })} />
+      <Spacer />
+      <HStack spacing={10}>
+        <Control icon="backward.fill" intent={PreviousTrackIntent({ uuid })} width={50} />
+        <Control icon={state.playing ? "pause.fill" : "play.fill"} intent={TogglePlayIntent({ uuid })} width={62} main />
+        <Control icon="forward.fill" intent={NextTrackIntent({ uuid })} width={50} />
+      </HStack>
+      <Spacer />
+      <Control icon="speaker.plus.fill" intent={VolumeUpIntent({ uuid })} />
     </HStack>
   )
 }
@@ -41,6 +51,7 @@ function Room({ state }: { state: ActivityState }) {
     <HStack spacing={8}>
       <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />
       <Text fontWeight="semibold" lineLimit={1}>{state.room}</Text>
+      {state.volume ? <Text foregroundStyle="secondaryLabel">{`· Volume ${state.volume}`}</Text> : null}
     </HStack>
   )
 }

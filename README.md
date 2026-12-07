@@ -71,7 +71,7 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 ## Concepts
 
-- **Library:** saved Spotify playlists, albums and songs (Home tab), the last played first. Home shows 10 per shelf; a shelf title opens the full, searchable list.
+- **Library:** saved Spotify playlists, albums and songs (Home tab), the last played first. Home shows 10 per shelf (scenarios: last run or saved first); a shelf title opens the full, searchable list.
 - **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
   - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
     - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
@@ -79,13 +79,13 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
     - “Pause other speakers” for chosen speakers.
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
-  - *Set or change volume*: set 0–100 or change by ±N, for one speaker or all speakers of a group.
+  - *Set or change volume*: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
 
-  A step’s **speaker or group** is “whatever is playing now”, “all speakers that are playing” (volume only), a group (listed by its speakers’ names) or a single speaker (its current group). “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used.
+  *Add speaker to a group* joins whatever is playing, or the group another speaker is in at that moment. “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app.
 
-Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same screen: shuffle, loop, speakers (the first playing speaker or group is preselected) and play. Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
+Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same screen: shuffle, loop, speakers (the first playing speaker or group is preselected) and play. *Play with scenario* lists the scenarios that play something and runs one with this item (a toggle step starts it). Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
 
-The **Now playing** block at the bottom of the Home tab controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
+The **Now playing** block at the bottom of the Home tab shows one card per playing speaker or group, each with its own controls: play/pause, next, and volume ±1 per speaker, with haptic feedback. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
 
 ## Shortcuts and NFC
 
@@ -97,19 +97,19 @@ In the app: open a scenario → **Create iOS Shortcut**. The config is copied to
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
 - Scenario with a different item: `{"action":"play","id":"sc-…","media":"https://open.spotify.com/album/…"}`. The link replaces what the scenario plays, for this run only.
 - Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. `action` can also be `pause` or `toggle`. The play screen’s **Create iOS Shortcut** writes this config for you.
-- Commands without a scenario (names are speaker names, `to` / `target` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","speaker":"all","change":-10}`, `{"action":"volume","speaker":"Kitchen","set":30}`.
+- Commands without a scenario (names are speaker names, `to` / `on` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","on":"playing","change":-10}` (`"on":"all"` for everything that plays), `{"action":"volume","speakers":[{"name":"Kitchen","set":30},{"name":"Bath","set":15}]}`. The older `{"action":"volume","speaker":"all","change":-10}` still works.
 - `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
-- `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
+- `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 1. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
 The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead.
 
 ## Widget and Live Activity
 
-Both show **where music plays** and give you **previous, play/pause, next and volume buttons**. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
+Both show **where music plays** and how loud, and give you **previous, play/pause, next and volume buttons**. iOS offers no haptics there; a scenario button in the widget shows a check mark (or a warning) for about a minute after it ran. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
 
 - **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. It reads the last state the app saw if Sonos does not answer within 4 s; iOS decides when widgets refresh.
-- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Live Activity* → *Show when music starts*) and is refreshed after each button press.
-- **In the app**, the Now playing block on Home polls Sonos every 5 s while it is open and shows song, cover and per-speaker volume.
+- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Live Activity* → *Show when music starts*) or by hand with *Start Live Activity now* below it and is refreshed after each button press.
+- **In the app**, the Now playing block on Home polls Sonos every few seconds while it is open and shows song, cover and per-speaker volume.
 
 ## Sharing between devices
 

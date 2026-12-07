@@ -1,7 +1,9 @@
-import { Button, HStack, Image, List, Menu, Navigation, NavigationLink, Script, Section, Spacer, Text, Toggle } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, NavigationLink, Script, Section, Spacer, Text, Toggle, VStack } from "scripting"
+import { stopLiveActivities } from "../lib/liveactivity"
+import { startNowPlayingActivity } from "../lib/liveactivityStart"
 import { updateSettings, useStore } from "../lib/store"
 import { bundleAll, saveBundleFile, shareLink } from "../lib/share"
-import { BusyRow, presentSheet, useBusy } from "./common"
+import { BusyRow, presentSheet, useBusy, useToast } from "./common"
 import { DebugScreen } from "./DebugScreen"
 import { DiagnosticsScreen } from "./Diagnostics"
 import { openGuide } from "./Guide"
@@ -29,6 +31,8 @@ function Settings() {
   const s = useStore()
   const dismiss = Navigation.useDismiss()
   const { busy, run } = useBusy()
+  const { run: runActivity } = useBusy()
+  const { toast, show } = useToast()
   const visible = s.speakers.filter((x) => !x.invisible)
   const acc = s.settings.spotifyOnSonos
   const accOk = !!acc && !acc.source.startsWith("default")
@@ -37,6 +41,7 @@ function Settings() {
     <List
       navigationTitle="Settings"
       navigationBarTitleDisplayMode="inline"
+      toast={toast}
       toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
     >
       <Section header={<Text>Sonos</Text>}>
@@ -63,7 +68,25 @@ function Settings() {
 
       <Section
         header={<Text>Live Activity</Text>}
-        footer={<Text>Shows where music plays, with previous, play/pause, next and volume buttons on the Lock Screen and in the Dynamic Island.</Text>}
+        footer={
+          <VStack alignment="leading" spacing={8}>
+            <Text>Shows where music plays, with previous, play/pause, next and volume buttons on the Lock Screen and in the Dynamic Island.</Text>
+            <Button
+              buttonStyle="borderless"
+              action={() =>
+                runActivity("Start Live Activity", async () => {
+                  // Replaces a running one instead of adding a second.
+                  await stopLiveActivities()
+                  await startNowPlayingActivity()
+                  HapticFeedback.notificationSuccess()
+                  show("Live Activity started")
+                })
+              }
+            >
+              <Text font="footnote">Start Live Activity now</Text>
+            </Button>
+          </VStack>
+        }
       >
         <Toggle
           title="Show when music starts"

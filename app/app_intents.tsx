@@ -1,6 +1,6 @@
 import { AppIntentManager, AppIntentProtocol, Widget } from "scripting"
 import { updateLiveActivity } from "./lib/liveactivity"
-import { cacheNowPlaying } from "./lib/nowplaying"
+import { cacheNowPlaying, saveWidgetRun } from "./lib/nowplaying"
 import { getNowPlaying, handleCommand } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init } from "./lib/store"
@@ -48,9 +48,11 @@ export const VolumeDownIntent = AppIntentManager.register({
 // Buttons of the Home Screen widget. After the action the widget is told to redraw from the fresh state.
 async function widgetCommand(input: Record<string, unknown>) {
   init(spotify.isConnected())
+  let ok = false
   try {
-    await handleCommand(input)
+    ok = (await handleCommand(input)).ok
   } finally {
+    if (input.action === "play") saveWidgetRun(String(input.id), ok)
     const np = await getNowPlaying(undefined, false).catch(() => null)
     cacheNowPlaying(np)
     Widget.reloadAll()

@@ -1,12 +1,12 @@
 import { Button, HStack, Image, List, Navigation, NavigationStack, Script, ScrollView, Section, Tab, TabView, Text, VStack, useEffect, useState } from "scripting"
 import { NO_SPEAKERS_HELP, scanSpeakers } from "../lib/play"
-import { byLastPlayed, markBootFinished, useStore } from "../lib/store"
+import { byLastPlayed, byLastRun, markBootFinished, useStore } from "../lib/store"
 import { MediaKind, MediaRef } from "../lib/types"
 import { AddCard, MediaCard, MediaRow, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
 import { addMedia } from "./AddMedia"
 import { openMedia } from "./MediaSheet"
 import { NowPlayingSection } from "./NowPlaying"
-import { ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
+import { ScenarioSummary, ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
 import { openSettings } from "./Settings"
 import { coverOf, describeScenario } from "../lib/scenario"
 
@@ -22,6 +22,23 @@ function LibraryList({ title, kinds }: { title: string; kinds: MediaKind[] }) {
     <List navigationTitle={title} navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
       {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
       {items.map((m) => <MediaRow key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+    </List>
+  )
+}
+
+function ScenarioList() {
+  const s = useStore()
+  const [query, setQuery] = useState("")
+  const search = query.trim().toLowerCase()
+  const items = byLastRun(s.scenarios).filter((sc) => `${sc.name} ${describeScenario(sc)}`.toLowerCase().includes(search))
+  return (
+    <List navigationTitle="Scenarios" navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
+      {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
+      {items.map((sc) => (
+        <Button key={sc.id} action={() => openScenario(sc)}>
+          <ScenarioSummary sc={sc} />
+        </Button>
+      ))}
     </List>
   )
 }
@@ -97,8 +114,8 @@ function HomeTab() {
           ) : null}
 
           {s.scenarios.length ? (
-            <Shelf title="Scenarios">
-              {s.scenarios.map((sc) => (
+            <Shelf title="Scenarios" destination={<ScenarioList />}>
+              {byLastRun(s.scenarios).slice(0, SHELF_SIZE).map((sc) => (
                 <MediaCard key={sc.id} media={coverOf(sc)} icon="slider.horizontal.3" title={sc.name} subtitle={describeScenario(sc)} onTap={() => openScenario(sc)} />
               ))}
             </Shelf>

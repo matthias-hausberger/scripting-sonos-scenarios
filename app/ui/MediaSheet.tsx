@@ -1,12 +1,13 @@
 import { Button, HStack, Image, List, Menu, Navigation, Section, Spacer, Text, Toggle, VStack, useEffect, useState } from "scripting"
-import { commandFor, describeSpeakers } from "../lib/scenario"
+import { commandFor, describeSpeakers, describeWhere } from "../lib/scenario"
 import { PlayingGroup, currentlyPlaying, playOnSpeakers } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
-import { mediaUrisOf, playStep, playSteps, startsMusic } from "../lib/steps"
-import { removeMedia, saveMedia, useStore } from "../lib/store"
+import { mediaUrisOf, playStep, playSteps, startingMedia, startsMusic } from "../lib/steps"
+import { byLastRun, removeMedia, saveMedia, useStore } from "../lib/store"
 import { MediaRef, SpeakerVolume } from "../lib/types"
 import { BusyRow, Cover, KIND_LABEL, offerShortcut, presentSheet, useBusy, useToast } from "./common"
+import { runScenario } from "./ScenariosTab"
 import { isSameGroup, selectSpeakers } from "./SpeakerSelect"
 
 /** Play a playlist, album or song: a library item, or one just shared that is not saved yet. */
@@ -30,7 +31,7 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
   const saved = s.library.find((m) => m.uri === opened.uri)
   const media = saved ?? opened
   const scenarios = s.scenarios.filter((sc) => mediaUrisOf(sc).includes(media.uri))
-  const playable = s.scenarios.filter((sc) => playSteps(sc).some(startsMusic))
+  const playable = byLastRun(s.scenarios).filter((sc) => playSteps(sc).some(startsMusic))
   // Until the user picks something: the first group that is playing, otherwise the last selection.
   const speakers = chosen ?? playing?.[0]?.members.map((m) => ({ uuid: m.uuid, volume: null })) ?? s.settings.quickSpeakers
   const loading = chosen === null && playing === null
@@ -86,6 +87,7 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
           action={async () => {
             const target = speakers.length ? speakers : await pick()
             if (!target) return
+            HapticFeedback.mediumImpact()
             // Keeps the row from jumping to another group once the playing state changes.
             setChosen(target)
             await run("Play", async (status) => {
@@ -96,6 +98,23 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
           }}
         />
       </Section>
+
+      {playable.length ? (
+        <Section header={<Text>Play with scenario</Text>} footer={<Text>Runs the scenario with this item. Speakers, volumes, shuffle and loop come from the scenario, which stays unchanged.</Text>}>
+          {playable.map((sc) => (
+            <Button key={sc.id} action={() => runScenario(startingMedia(sc, media), run, show)}>
+              <HStack>
+                <VStack alignment="leading">
+                  <Text foregroundStyle="label">{sc.name}</Text>
+                  <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{describeWhere(playSteps(sc).filter(startsMusic)[0])}</Text>
+                </VStack>
+                <Spacer />
+                <Image systemName="play.circle.fill" font={24} foregroundStyle="systemGreen" />
+              </HStack>
+            </Button>
+          ))}
+        </Section>
+      ) : null}
 
       <Section>
         {saved ? null : (

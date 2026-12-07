@@ -12,12 +12,13 @@ export function isSameGroup(g: PlayingGroup, speakers: SpeakerVolume[]): boolean
 /**
  * Lets the user choose speakers (a playing group as a whole, or any combination) and, per speaker, a volume (0–100) or “keep”. The first selected speaker leads
  * the group. Resolves with the selection (also remembered as the default for new play steps), or undefined.
+ * With `volumes: false` only the speakers are chosen and nothing is remembered.
  */
-export function selectSpeakers(initial: SpeakerVolume[]): Promise<SpeakerVolume[] | undefined> {
-  return presentSheet<SpeakerVolume[]>(<SpeakerSelect initial={initial} />)
+export function selectSpeakers(initial: SpeakerVolume[], { volumes = true } = {}): Promise<SpeakerVolume[] | undefined> {
+  return presentSheet<SpeakerVolume[]>(<SpeakerSelect initial={initial} volumes={volumes} />)
 }
 
-function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
+function SpeakerSelect({ initial, volumes }: { initial: SpeakerVolume[]; volumes: boolean }) {
   const s = useStore()
   const dismiss = Navigation.useDismiss()
   const [members, setMembers] = useState<SpeakerVolume[]>(initial)
@@ -48,7 +49,7 @@ function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
 
   function done() {
     if (members.length === 0) return void Dialog.alert({ title: "No speakers selected", message: "Select at least one speaker." })
-    updateSettings({ quickSpeakers: members })
+    if (volumes) updateSettings({ quickSpeakers: members })
     dismiss(members)
   }
 
@@ -80,7 +81,7 @@ function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
 
       <Section
         header={<Text>Speakers</Text>}
-        footer={<Text>The first selected speaker leads the group. Long-press a selected speaker to make it the leader.</Text>}
+        footer={volumes ? <Text>The first selected speaker leads the group. Long-press a selected speaker to make it the leader.</Text> : undefined}
       >
         {speakers.length === 0 ? <Text foregroundStyle="secondaryLabel">No speakers found yet. Scan for them in Settings → Speakers.</Text> : null}
         {speakers.map((sp) => {
@@ -95,14 +96,14 @@ function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
                 <Image systemName={i >= 0 ? "checkmark.circle.fill" : "circle"} foregroundStyle={i >= 0 ? "systemGreen" : "tertiaryLabel"} />
                 <Text foregroundStyle="label">{sp.name}</Text>
                 <Spacer />
-                {i === 0 && members.length > 1 ? <Text font="caption" foregroundStyle="secondaryLabel">Leader</Text> : null}
+                {volumes && i === 0 && members.length > 1 ? <Text font="caption" foregroundStyle="secondaryLabel">Leader</Text> : null}
               </HStack>
             </Button>
           )
         })}
       </Section>
 
-      {members.length ? (
+      {volumes && members.length ? (
         <Section header={<Text>Volume</Text>} footer={<Text>“Keep volume” leaves the speaker as it is. Otherwise 0–100, the same scale as the Sonos app.</Text>}>
           {members.map((m) => (
             <VStack key={m.uuid} alignment="leading" spacing={4}>

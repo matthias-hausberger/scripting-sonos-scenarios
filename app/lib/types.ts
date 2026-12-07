@@ -71,16 +71,8 @@ export interface SpeakerVolume {
   volume: number | null
 }
 
-/** Which group a step acts on. `playing` is found by scanning the speakers, whoever started the music. */
-export type GroupTarget =
-  /** The first group that is playing right now. */
-  | { kind: "playing" }
-  /** Every group that is playing right now. */
-  | { kind: "allPlaying" }
-  /** One speaker, or the group it is in when the step runs. */
-  | { kind: "speaker"; uuid: string }
-  /** A group the user picked (`uuid` is its leader); resolved to the current group when the step runs. */
-  | { kind: "group"; uuid: string }
+/** What a speaker joins: whatever plays, found by scanning the speakers, or the group a speaker is in when the step runs. */
+export type GroupTarget = { kind: "playing" } | { kind: "speaker"; uuid: string }
 
 export type PlayAction = "play" | "pause" | "toggle"
 
@@ -104,14 +96,25 @@ export interface PlayStep {
   pauseOthers: boolean
 }
 
+export interface VolumeStep {
+  type: "volume"
+  where: PlayWhere
+  mode: "set" | "change"
+  /** For `playing`, `allPlaying` and `wholeGroup`: the volume to set, or the amount to change by. */
+  value: number
+  /** For `where: "speakers"`: each speaker with its own volume or amount. */
+  speakers: { uuid: string; value: number }[]
+  /** Applies `value` to the whole group of the speaker. Only in steps saved earlier. */
+  wholeGroup?: boolean
+}
+
 /** One thing a scenario does. Steps run in order. */
 export type Step =
   | PlayStep
   /** Adds a speaker to a group; it plays what the group plays. */
   | { type: "join"; speaker: string; target: GroupTarget; volume: number | null }
   | { type: "leave"; speaker: string }
-  /** `all` changes every speaker of the target group, a specific speaker ignores the target. */
-  | { type: "volume"; target: GroupTarget; speaker: "all" | string; mode: "set" | "change"; value: number }
+  | VolumeStep
 
 /** A named, shareable list of steps; Shortcuts and widgets start it by name. */
 export interface Scenario {

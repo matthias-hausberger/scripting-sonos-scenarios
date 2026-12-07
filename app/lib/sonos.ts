@@ -569,9 +569,8 @@ export async function getTrackInfo(ip: string): Promise<TrackInfo> {
   }
 }
 
-/** Adds `delta` to a speaker's volume (clamped to 0–100) and returns the new value. */
+/** Adds `delta` to a speaker's volume (the speaker keeps it within 0–100) and returns the new value. */
 export async function changeVolume(ip: string, delta: number): Promise<number> {
-  const next = Math.max(0, Math.min(100, (await getVolume(ip)) + delta))
-  await setVolume(ip, next)
-  return next
+  const xml = await soap(ip, "RenderingControl", "SetRelativeVolume", [["InstanceID", 0], ["Channel", "Master"], ["Adjustment", Math.round(delta)]])
+  return Number(tagText(xml, "NewVolume") ?? 0)
 }

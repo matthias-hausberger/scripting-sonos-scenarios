@@ -6,23 +6,26 @@ import * as sonos from "../lib/sonos"
 import { NowPlaying } from "../lib/types"
 import { Cover, presentSheet } from "./common"
 import { errorMessage, log } from "../lib/log"
-import { updateLiveActivity } from "../lib/liveactivity"
+import { updateLiveActivity, volumeSummary } from "../lib/liveactivity"
 
 const isPlaying = (np: NowPlaying) => np.state === "PLAYING" || np.state === "TRANSITIONING"
 
 function useTransport() {
   const [busy, setBusy] = useState(false)
-  async function act(fn: (np: NowPlaying) => Promise<NowPlaying | void>, np: NowPlaying) {
-    if (busy) return
-    setBusy(true)
+  /** `repeatable` actions are never dropped while another one is still running. */
+  async function act(fn: (np: NowPlaying) => Promise<NowPlaying | void>, np: NowPlaying, repeatable = false) {
+    if (busy && !repeatable) return
+    HapticFeedback.mediumImpact()
+    if (!repeatable) setBusy(true)
     try {
       const next = await fn(np)
       if (next) setNowPlaying(next)
       setTimeout(refreshNowPlaying, 700)
     } catch (e) {
+      HapticFeedback.notificationError()
       log("warn", "nowplaying", "Control failed", errorMessage(e))
     } finally {
-      setBusy(false)
+      if (!repeatable) setBusy(false)
       updateLiveActivity()
     }
   }
@@ -34,86 +37,95 @@ function useTransport() {
       }, np),
     previous: (np: NowPlaying) => act(async (n) => void (await skipPrevious(n)), np),
     next: (np: NowPlaying) => act(async (n) => void (await skipNext(n)), np),
-    volume: (np: NowPlaying, delta: number) => act((n) => adjustVolume(n, delta), np),
+    volume: (np: NowPlaying, delta: number) => act((n) => adjustVolume(n, delta), np, true),
   }
 }
 
-/** “Now playing” block at the end of the Home tab; nothing is shown while nothing plays. */
+/** “Now playing” block at the end of the Home tab, one card per group; nothing is shown while nothing plays. */
 export function NowPlayingSection() {
-  const np = useNowPlaying()
-  if (!np) return null
+  const groups = useNowPlaying()
+  if (groups.length === 0) return null
   return (
     <VStack alignment="leading" spacing={10}>
       <Text font="title2" fontWeight="bold" padding={{ horizontal: 20 }}>Now playing</Text>
-      <VStack padding={{ horizontal: 16 }}>
-        <MiniPlayer />
+      <VStack spacing={12} padding={{ horizontal: 16 }}>
+        {groups.map((np) => <MiniPlayer key={np.coordinatorUuid} np={np} />)}
       </VStack>
     </VStack>
   )
 }
 
-/** Card with the current track, previous/play/next and volume. */
-function MiniPlayer() {
-  const np = useNowPlaying()
+const speakerNames = (np: NowPlaying) => [np.coordinatorName, ...np.members.filter((m) => m.uuid !== np.coordinatorUuid).map((m) => m.name)].join(" + ")
+
+/** Card for one group: speakers, current track, previous/play/next and volume. */
+function MiniPlayer({ np }: { np: NowPlaying }) {
   const t = useTransport()
-  if (!np) return null
   const playing = isPlaying(np)
-  const volumes = np.members.map((m) => m.volume)
-  const summary = volumes.length === 1 ? String(volumes[0]) : `${Math.min(...volumes)}–${Math.max(...volumes)}`
+  const summary = volumeSummary(np)
 
   return (
     <VStack
-      spacing={10}
-      padding={14}
+      spacing={18}
+      padding={{ vertical: 20, horizontal: 16 }}
       background={{ style: "#2B3340", shape: { type: "rect", cornerRadius: 22 } }}
     >
+      <HStack spacing={6}>
+        <Image systemName="hifispeaker.2.fill" font={13} foregroundStyle="systemGreen" />
+        <Text font="subheadline" fontWeight="semibold" lineLimit={1} foregroundStyle="white">{speakerNames(np)}</Text>
+        <Spacer />
+      </HStack>
       <HStack spacing={12}>
-        <Button action={() => presentSheet(<NowPlayingSheet />)} buttonStyle="plain">
+        <Button action={() => presentSheet(<NowPlayingSheet uuid={np.coordinatorUuid} />)} buttonStyle="plain">
           <HStack spacing={12}>
-            <Cover url={np.imageUrl} file={np.coverPath} size={46} radius={8} />
+            <Cover url={np.imageUrl} file={np.coverPath} size={58} radius={10} />
             <VStack alignment="leading" spacing={2}>
               <Text fontWeight="semibold" lineLimit={1} foregroundStyle="white">{np.title || "Playing"}</Text>
               <Text font="caption" lineLimit={1} foregroundStyle="rgba(255,255,255,0.7)">
-                {[np.artist, np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName].filter(Boolean).join(" · ")}
+                {np.artist}
               </Text>
             </VStack>
             <Spacer />
           </HStack>
         </Button>
         <Button action={() => t.previous(np)} buttonStyle="plain">
-          <Image systemName="backward.fill" font={18} foregroundStyle="white" frame={{ width: 32, height: 44 }} />
+          <Image systemName="backward.fill" font={18} foregroundStyle="white" frame={{ width: 32, height: 58 }} />
         </Button>
         <Button action={() => t.toggle(np)} buttonStyle="plain">
-          <Image systemName={playing ? "pause.fill" : "play.fill"} font={22} foregroundStyle="white" frame={{ width: 44, height: 44 }} />
+          <Image systemName={playing ? "pause.fill" : "play.fill"} font={22} foregroundStyle="white" frame={{ width: 44, height: 58 }} />
         </Button>
         <Button action={() => t.next(np)} buttonStyle="plain">
-          <Image systemName="forward.fill" font={20} foregroundStyle="white" frame={{ width: 36, height: 44 }} />
+          <Image systemName="forward.fill" font={20} foregroundStyle="white" frame={{ width: 36, height: 58 }} />
         </Button>
       </HStack>
       <HStack spacing={10}>
         <Button action={() => t.volume(np, -VOLUME_STEP)} buttonStyle="plain">
-          <Image systemName="speaker.minus.fill" font={18} foregroundStyle="white" frame={{ width: 44, height: 32 }} />
+          <Image systemName="speaker.minus.fill" font={18} foregroundStyle="white" frame={{ width: 68, height: 48 }} background={{ style: "rgba(255,255,255,0.14)", shape: "capsule" }} />
         </Button>
         <Spacer />
         <Image systemName="speaker.wave.2.fill" font={13} foregroundStyle="rgba(255,255,255,0.7)" />
         <Text font="subheadline" foregroundStyle="white">{summary}</Text>
         <Spacer />
         <Button action={() => t.volume(np, VOLUME_STEP)} buttonStyle="plain">
-          <Image systemName="speaker.plus.fill" font={18} foregroundStyle="white" frame={{ width: 44, height: 32 }} />
+          <Image systemName="speaker.plus.fill" font={18} foregroundStyle="white" frame={{ width: 68, height: 48 }} background={{ style: "rgba(255,255,255,0.14)", shape: "capsule" }} />
         </Button>
       </HStack>
     </VStack>
   )
 }
 
-function NowPlayingSheet() {
-  const np = useNowPlaying()
+function NowPlayingSheet({ uuid }: { uuid: string }) {
+  const groups = useNowPlaying()
+  const seen = useRef([uuid])
+  // When the leader changes, follow the group that still holds its speakers.
+  const np = groups.find((g) => g.coordinatorUuid === uuid) ?? groups.find((g) => g.members.some((m) => seen.current.includes(m.uuid)))
+  if (np) seen.current = np.members.map((m) => m.uuid)
   const dismiss = Navigation.useDismiss()
   const t = useTransport()
   const store = useStore()
   const others = np ? store.speakers.filter((x) => !x.invisible && !np.members.some((m) => m.uuid === x.uuid)) : []
 
   async function groupChange(step: Parameters<typeof runStep>[0]) {
+    HapticFeedback.mediumImpact()
     try {
       await runStep(step)
     } catch (e) {
@@ -343,6 +355,7 @@ function SpeakerSlider({ np, member }: { np: NowPlaying; member: NowPlaying["mem
         }
       }}
       onStep={async (d) => {
+        HapticFeedback.lightImpact()
         holdPolling(2000)
         try {
           const next = await sonos.changeVolume(member.ip, d)

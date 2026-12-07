@@ -7,7 +7,8 @@ import {
   WidgetVolumeDownIntent,
   WidgetVolumeUpIntent,
 } from "./app_intents"
-import { cacheNowPlaying, readCachedNowPlaying } from "./lib/nowplaying"
+import { volumeSummary } from "./lib/liveactivity"
+import { cacheNowPlaying, readCachedNowPlaying, recentWidgetRun } from "./lib/nowplaying"
 import { getNowPlaying } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init, getState } from "./lib/store"
@@ -28,43 +29,67 @@ async function loadNowPlaying(): Promise<NowPlaying | null> {
   }
 }
 
-function Round({ icon, intent, size = 34 }: { icon: string; intent: any; size?: number }) {
+/** A filled button: the whole shape is the touch target and dims while pressed. Without `width` it fills the row. */
+function Control({ icon, intent, width, height = 44, main = false }: { icon: string; intent: any; width?: number; height?: number; main?: boolean }) {
   return (
     <Button intent={intent} buttonStyle="plain">
-      <Image systemName={icon} font={size * 0.5} frame={{ width: size, height: size }} background="secondarySystemFill" clipShape="circle" />
+      <Image
+        systemName={icon}
+        font={height * (main ? 0.5 : 0.4)}
+        foregroundStyle={main ? "white" : "label"}
+        frame={width ? { width, height } : { maxWidth: "infinity", minHeight: height, maxHeight: height }}
+        background={{ style: main ? "systemGreen" : "secondarySystemFill", shape: "capsule" }}
+      />
     </Button>
   )
 }
 
+/** With volume: minus and plus at the outer edges, set apart from the transport buttons, which share the rest. */
 function Controls({ np, withVolume }: { np: NowPlaying; withVolume: boolean }) {
+  const uuid = np.coordinatorUuid
   return (
-    <HStack spacing={12}>
-      {withVolume ? <Round icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid: np.coordinatorUuid })} /> : null}
-      <Round icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} />
-      <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} />
-      <Round icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} />
-      {withVolume ? <Round icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid: np.coordinatorUuid })} /> : null}
+    <HStack spacing={withVolume ? 16 : 0} frame={{ maxWidth: "infinity" }}>
+      {withVolume ? <Control icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid })} width={42} /> : null}
+      <HStack spacing={6}>
+        <Control icon="backward.fill" intent={WidgetPreviousIntent({ uuid })} />
+        <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid })} main />
+        <Control icon="forward.fill" intent={WidgetNextIntent({ uuid })} />
+      </HStack>
+      {withVolume ? <Control icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid })} width={42} /> : null}
     </HStack>
   )
 }
 
-/** Where it plays. Track info is left out on purpose: the widget cannot follow tracks in the background. */
-function Room({ np }: { np: NowPlaying }) {
+/** Where it plays and how loud. Track info is left out on purpose: the widget cannot follow tracks in the background. */
+function Room({ np, withVolume }: { np: NowPlaying; withVolume: boolean }) {
   const room = np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName
   return (
     <HStack spacing={6}>
       <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />
       <Text fontWeight="semibold" lineLimit={1}>{room}</Text>
+      {withVolume ? <Spacer /> : null}
+      {withVolume ? <Text font="caption" foregroundStyle="secondaryLabel">{`Volume ${volumeSummary(np)}`}</Text> : null}
     </HStack>
   )
 }
 
 function ScenarioButton({ sc }: { sc: Scenario }) {
+  const run = recentWidgetRun()
+  const ran = run?.id === sc.id ? run : null
   return (
     <Button intent={WidgetPlayScenarioIntent({ id: sc.id })} buttonStyle="plain">
-      <HStack spacing={8} padding={10} frame={{ maxWidth: "infinity", alignment: "leading" }} background={{ style: "secondarySystemFill", shape: { type: "rect", cornerRadius: 14 } }}>
-        <Image systemName="play.circle.fill" foregroundStyle="systemGreen" font={20} />
-        <Text font="subheadline" fontWeight="medium" lineLimit={1}>{sc.name}</Text>
+      <HStack
+        spacing={8}
+        padding={{ horizontal: 12 }}
+        frame={{ maxWidth: "infinity", minHeight: 46, maxHeight: 64, alignment: "leading" }}
+        background={{ style: "secondarySystemFill", shape: { type: "rect", cornerRadius: 16 } }}
+      >
+        <Image
+          systemName={!ran ? "play.circle.fill" : ran.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"}
+          foregroundStyle={ran && !ran.ok ? "systemOrange" : "systemGreen"}
+          font={24}
+        />
+        <Text font="subheadline" fontWeight="semibold" lineLimit={2}>{sc.name}</Text>
       </HStack>
     </Button>
   )
@@ -101,7 +126,8 @@ async function run() {
   const wantScenarios = param.toLowerCase() === "scenarios"
   const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
   const np = wantScenarios || single ? null : await loadNowPlaying()
-  const reload = { policy: "after" as const, date: new Date(Date.now() + 2 * 60 * 1000) }
+  // Sooner after a scenario button, so its mark goes away again.
+  const reload = { policy: "after" as const, date: new Date(Date.now() + (recentWidgetRun() ? 60 : 2 * 60) * 1000) }
 
   const roomText = (n: NowPlaying) => (n.members.length > 1 ? `${n.coordinatorName} +${n.members.length - 1}` : n.coordinatorName)
 
@@ -109,27 +135,30 @@ async function run() {
   if (family === "accessoryInline") {
     content = <Text>{np ? `${isPlaying(np) ? "▶" : "⏸"} ${roomText(np)}` : "Sonos"}</Text>
   } else if (family === "accessoryCircular") {
-    content = np ? <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={40} /> : <Image systemName="hifispeaker.fill" />
+    content = np ? <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} width={54} height={54} /> : <Image systemName="hifispeaker.fill" />
   } else if (family === "accessoryRectangular") {
     content = np ? (
-      <HStack spacing={8}>
+      <VStack spacing={4}>
         <Text font="caption" lineLimit={1}>{roomText(np)}</Text>
-        <Spacer />
-        <Round icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} size={28} />
-        <Round icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={28} />
-        <Round icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} size={28} />
-      </HStack>
+        <HStack spacing={6}>
+          <Control icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} height={38} />
+          <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} height={38} />
+          <Control icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} height={38} />
+        </HStack>
+      </VStack>
     ) : (
       <Text font="caption">{scenarios[0] ? scenarios[0].name : "Nothing playing"}</Text>
     )
   } else {
     const columns = family === "systemSmall" ? 1 : 2
     const maxScenarios = family === "systemSmall" ? 2 : family === "systemMedium" ? 4 : 8
+    // Below the playback buttons there is room for fewer.
+    const belowPlayer = 6
     const list = single ? [single] : scenarios.slice(0, maxScenarios)
     if (np && family === "systemSmall") {
       content = (
-        <VStack alignment="leading" spacing={8} padding={12}>
-          <Room np={np} />
+        <VStack alignment="leading" spacing={8} padding={10}>
+          <Room np={np} withVolume={false} />
           <Spacer />
           <Controls np={np} withVolume={false} />
         </VStack>
@@ -137,7 +166,7 @@ async function run() {
     } else if (np && family === "systemMedium") {
       content = (
         <VStack alignment="leading" spacing={8} padding={14}>
-          <Room np={np} />
+          <Room np={np} withVolume />
           <Spacer />
           <Controls np={np} withVolume />
         </VStack>
@@ -145,10 +174,10 @@ async function run() {
     } else if (np) {
       content = (
         <VStack alignment="leading" spacing={14} padding={16}>
-          <Room np={np} />
+          <Room np={np} withVolume />
           <Controls np={np} withVolume />
           <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text>
-          <ScenarioGrid list={scenarios.slice(0, maxScenarios)} columns={2} />
+          <ScenarioGrid list={scenarios.slice(0, belowPlayer)} columns={2} />
           <Spacer />
         </VStack>
       )

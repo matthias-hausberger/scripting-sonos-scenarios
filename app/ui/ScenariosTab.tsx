@@ -78,6 +78,30 @@ function DirectShortcut({ initial }: { initial: Step }) {
   )
 }
 
+export function runScenario(sc: Scenario, run: ReturnType<typeof useBusy>["run"], show: (text: string) => void) {
+  HapticFeedback.mediumImpact()
+  run(`Run ${sc.name}`, async (status) => {
+    show(await playScenario(sc, { onStatus: status }))
+    HapticFeedback.notificationSuccess()
+    afterPlay()
+  })
+}
+
+/** Cover, name and summary of a scenario in a list. */
+export function ScenarioSummary({ sc }: { sc: Scenario }) {
+  return (
+    <HStack>
+      <Cover url={coverOf(sc)?.imageUrl} size={48} icon="slider.horizontal.3" />
+      <VStack alignment="leading">
+        <Text foregroundStyle="label">{sc.name}</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={2}>{describeScenario(sc)}</Text>
+      </VStack>
+      <Spacer />
+      <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
+    </HStack>
+  )
+}
+
 export function ScenariosTab() {
   const s = useStore()
   const { toast, show } = useToast()
@@ -119,20 +143,12 @@ export function ScenariosTab() {
                     title="Run"
                     systemImage="play.fill"
                     tint="systemGreen"
-                    action={() => run(`Run ${sc.name}`, async (status) => { show(await playScenario(sc, { onStatus: status })); afterPlay() })}
+                    action={() => runScenario(sc, run, show)}
                   />,
                 ],
               }}
             >
-              <HStack>
-                <Cover url={coverOf(sc)?.imageUrl} size={48} icon="slider.horizontal.3" />
-                <VStack alignment="leading">
-                  <Text foregroundStyle="label">{sc.name}</Text>
-                  <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={2}>{describeScenario(sc)}</Text>
-                </VStack>
-                <Spacer />
-                <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
-              </HStack>
+              <ScenarioSummary sc={sc} />
             </Button>
           ))}
         </Section>
@@ -179,12 +195,14 @@ function ScenarioSheet({ id }: { id: string }) {
           <Text font="title3" fontWeight="bold">{sc.name}</Text>
         </VStack>
         <BusyRow text={busy} />
-        <Button
-          title="Run now"
-          systemImage="play.fill"
-          action={() => run(`Run ${sc.name}`, async (status) => { show(await playScenario(sc, { onStatus: status })); afterPlay() })}
-        />
-        <Button title="Edit" systemImage="slider.horizontal.3" action={() => editScenario(sc, false)} />
+        <Button action={() => runScenario(sc, run, show)} buttonStyle="borderedProminent" tint="systemGreen" controlSize="large">
+          <HStack spacing={10} frame={{ maxWidth: "infinity" }} padding={{ vertical: 8 }}>
+            <Spacer />
+            <Image systemName="play.fill" font="title2" />
+            <Text font="title3" fontWeight="semibold">Run now</Text>
+            <Spacer />
+          </HStack>
+        </Button>
       </Section>
       <Section header={<Text>{`Steps (${sc.steps.length})`}</Text>}>
         {sc.steps.map((st, i) => (
@@ -194,6 +212,7 @@ function ScenarioSheet({ id }: { id: string }) {
             <Spacer />
           </HStack>
         ))}
+        <Button title="Edit scenario" systemImage="slider.horizontal.3" action={() => editScenario(sc, false)} />
       </Section>
       <Section header={<Text>Shortcuts</Text>} footer={<Text>The shortcut starts this scenario by its id, so renaming the scenario does not break it.</Text>}>
         <Button title="Create iOS Shortcut" systemImage="plus.app" action={() => offerShortcut(shortcutInfo(sc))} />

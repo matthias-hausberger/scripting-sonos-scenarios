@@ -7,12 +7,22 @@ const log = logger("liveactivity")
 
 export const ACTIVITY_NAME = "SonosNowPlaying"
 
-/** Must stay JSON serializable. Only where it plays and whether it plays: the activity cannot follow tracks in the background. */
+/** Must stay JSON serializable. No track info: the activity cannot follow tracks in the background. */
 export interface ActivityState {
   room: string
   playing: boolean
+  /** As of the last update, so a press on a volume button shows its result. */
+  volume?: string
   /** Group the buttons act on; empty when nothing was playing. */
   coordinatorUuid: string
+}
+
+/** One number, or the range when the speakers of the group differ. */
+export function volumeSummary(np: NowPlaying): string {
+  const volumes = np.members.map((m) => m.volume)
+  const low = Math.min(...volumes)
+  const high = Math.max(...volumes)
+  return low === high ? String(low) : `${low}–${high}`
 }
 
 export function toActivityState(np: NowPlaying | null): ActivityState {
@@ -20,6 +30,7 @@ export function toActivityState(np: NowPlaying | null): ActivityState {
   return {
     room: np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName,
     playing: np.state === "PLAYING" || np.state === "TRANSITIONING",
+    volume: volumeSummary(np),
     coordinatorUuid: np.coordinatorUuid,
   }
 }

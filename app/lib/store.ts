@@ -44,6 +44,7 @@ const K = {
   favorites: "v2.favorites",
   lastCoordinator: "v2.lastCoordinator",
   lastPaused: "v2.lastPaused",
+  scenarioRuns: "v2.scenarioRuns",
 }
 
 function emptyState(): State {
@@ -164,6 +165,20 @@ export function deleteScenario(id: string) {
   state = { ...state, scenarios: state.scenarios.filter((sc) => sc.id !== id) }
   persist(K.scenarios, state.scenarios)
   emit()
+}
+
+const scenarioRuns = () => Storage.get<Record<string, number>>(K.scenarioRuns) ?? {}
+
+export function markScenarioRun(id: string) {
+  persist(K.scenarioRuns, { ...scenarioRuns(), [id]: Date.now() })
+  emit()
+}
+
+/** Last run first; a scenario saved since counts as used then. */
+export function byLastRun(list: Scenario[]): Scenario[] {
+  const runs = scenarioRuns()
+  const used = (sc: Scenario) => Math.max(runs[sc.id] ?? 0, sc.updatedAt ?? 0)
+  return [...list].sort((a, b) => used(b) - used(a))
 }
 
 /** Adds or updates a library item (matched by URI). */
