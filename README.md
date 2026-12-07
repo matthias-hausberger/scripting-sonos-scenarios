@@ -6,6 +6,26 @@ Start a Spotify playlist on chosen Sonos speakers from an NFC tag or any Shortcu
 
 **Status: untested on real hardware.** The app has a full debug mode (diagnostics, raw consoles, persistent log) so the first real-world run can show what works.
 
+## Installation
+
+1. Install the [Scripting](https://apps.apple.com/app/id6479691128) app on your iPhone.
+2. On the iPhone tap **[Install Sonos Scenarios](scripting://import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2Fmatthias-hausberger%2Fscripting-sonos-scenarios%2Freleases%2Flatest%2Fdownload%2FSonos-Scenarios.scripting%22%5D)**. Scripting asks to import the script.
+3. Or download the latest release file yourself: [Sonos-Scenarios.scripting](https://github.com/matthias-hausberger/scripting-sonos-scenarios/releases/latest/download/Sonos-Scenarios.scripting). Open it with Scripting.
+
+Raw link (always the latest release):
+
+```
+https://github.com/matthias-hausberger/scripting-sonos-scenarios/releases/latest/download/Sonos-Scenarios.scripting
+```
+
+Import link:
+
+```
+scripting://import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2Fmatthias-hausberger%2Fscripting-sonos-scenarios%2Freleases%2Flatest%2Fdownload%2FSonos-Scenarios.scripting%22%5D
+```
+
+Releases are built from a tag such as `v1.0.0` (see `.github/workflows/release.yml`).
+
 ## How it works
 
 | Part | How | Needs |
@@ -64,7 +84,7 @@ The **Now playing** block at the bottom of the Home tab controls the playing gro
 
 ## Shortcuts and NFC
 
-In the app: open a scenario → *Create shortcut* (copies the shortcut info and opens Shortcuts) or *Copy shortcut info*. In the shortcut use **Scripting › Run Intent Script**, script *Sonos Scenarios*, and paste the info into **Texts** (the “Parameter” slot expects a file; use a Text action and pass its result if you prefer). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
+In the app: open a scenario → **Create iOS Shortcut**. The config is copied to the clipboard; tap **Open Shortcut** (a [public iCloud shortcut](https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e)), add it, and paste when it asks for the config. Or tap *Copy shortcut info* and build your own with **Scripting › Run Intent Script**, script *Sonos Scenarios*, pasting the info into **Texts** (the “Parameter” slot expects a file). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
 
 - JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
@@ -72,7 +92,7 @@ In the app: open a scenario → *Create shortcut* (copies the shortcut info and 
 - `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
 - `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
-The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead. An optional iCloud link of a Shortcut template can be stored in Settings; scenarios then offer *Install Shortcut template*.
+The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead.
 
 ## Widget and Live Activity
 

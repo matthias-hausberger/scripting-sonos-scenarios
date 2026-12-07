@@ -125,8 +125,6 @@ export interface Settings {
   spotifyConnectFallback: boolean
   /** Start the Now Playing Live Activity automatically when a scenario or item starts playing. */
   liveActivityOnPlay: boolean
-  /** iCloud link of the Shortcut template (optional); offered in the scenario menu and the guide. */
-  shortcutTemplateUrl: string
 }
 
 export interface NowPlaying {

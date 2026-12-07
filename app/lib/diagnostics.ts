@@ -257,7 +257,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
   // ---- app data
   section("App data")
   line(`Library: ${state.library.length}, scenarios: ${state.scenarios.length}`)
-  line(`Settings: ${JSON.stringify({ ...state.settings, shortcutTemplateUrl: state.settings.shortcutTemplateUrl ? "(set)" : "" })}`)
+  line(`Settings: ${JSON.stringify(state.settings)}`)
   for (const m of state.library) line(`  library: ${m.kind} “${m.name}” ${m.uri}${m.account ? ` (account ${m.account})` : ""}`)
   for (const sc of state.scenarios) {
     line(`  scenario “${sc.name}” (${sc.steps.length} step${sc.steps.length === 1 ? "" : "s"})`)

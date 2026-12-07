@@ -15,7 +15,6 @@ export function defaultSettings(): Settings {
     quickSpeakers: [],
     spotifyAccounts: [],
     spotifyConnectFallback: false,
-    shortcutTemplateUrl: "",
     liveActivityOnPlay: true,
   }
 }

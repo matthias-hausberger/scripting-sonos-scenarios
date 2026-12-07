@@ -10,6 +10,8 @@ import { BusyRow, Cover, KIND_LABEL, Prompt, copy, presentSheet, useBusy, useToa
 import { openSettings } from "./Settings"
 import { STEP_ICON, STEP_LABEL, editStep } from "./StepEditor"
 
+const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
+
 /** What a Shortcut passes in. Only the id, so renaming the scenario does not break the shortcut. */
 export function shortcutInfo(sc: Scenario): string {
   return JSON.stringify({ action: "play", id: sc.id })
@@ -108,11 +110,11 @@ function ScenarioSheet({ id }: { id: string }) {
 
   async function createShortcut() {
     await copy(shortcutInfo(sc!))
-    await Dialog.alert({
-      title: "Shortcut info copied",
-      message: `In the new shortcut add “Scripting → Run Intent Script”, choose “${Script.name}”, tap “Texts” and paste the copied text. Turn off “Open When Run” so the app does not open.`,
-    })
-    Safari.openURL("shortcuts://create-shortcut")
+    if (await Dialog.confirm({
+      title: "Config copied",
+      message: "The config has been pasted to your clipboard. Open the iOS Shortcut and paste it when it asks for the config.",
+      confirmLabel: "Open Shortcut",
+    })) Safari.openURL(SHORTCUT_URL)
   }
 
   return (
@@ -145,10 +147,7 @@ function ScenarioSheet({ id }: { id: string }) {
         ))}
       </Section>
       <Section header={<Text>Shortcuts</Text>} footer={<Text>The shortcut starts this scenario by its id, so renaming the scenario does not break it.</Text>}>
-        {s.settings.shortcutTemplateUrl ? (
-          <Button title="Install Shortcut template" systemImage="square.and.arrow.down" action={() => Safari.openURL(s.settings.shortcutTemplateUrl)} />
-        ) : null}
-        <Button title="Create shortcut" systemImage="plus.app" action={createShortcut} />
+        <Button title="Create iOS Shortcut" systemImage="plus.app" action={createShortcut} />
         <Button title="Share scenario (AirDrop, Messages)" systemImage="square.and.arrow.up" action={() => ShareSheet.present([shareLink(bundleForScenario(sc))])} />
         <Button
           title="Share as file"
