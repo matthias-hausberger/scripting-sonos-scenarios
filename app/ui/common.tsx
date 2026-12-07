@@ -1,4 +1,4 @@
-import { Button, Device, HStack, Image, LazyVGrid, Navigation, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
+import { Button, Device, HStack, Image, LazyVGrid, Navigation, NavigationLink, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
 import { loadCover } from "../lib/cover"
 import { MediaKind, MediaRef } from "../lib/types"
@@ -61,7 +61,7 @@ export async function copy(text: string) {
   HapticFeedback.lightImpact()
 }
 
-const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
+export const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
 
 /** Copies the config a Shortcut passes in and offers to open the prepared iOS Shortcut. */
 export async function offerShortcut(config: string) {
@@ -145,15 +145,37 @@ export function AddCard({ label, onTap, size = GRID_SIZE }: { label: string; onT
   )
 }
 
-/** Title plus a two-column grid. */
-export function Shelf({ title, children }: { title: string; children: any }) {
+/** Title plus a two-column grid. With `destination` the title opens it. */
+export function Shelf({ title, destination, children }: { title: string; destination?: any; children: any }) {
+  const heading = (
+    <HStack spacing={6} padding={{ horizontal: 20 }}>
+      <Text font="title2" fontWeight="bold" foregroundStyle="label">{title}</Text>
+      {destination ? <Image systemName="chevron.right" font="headline" foregroundStyle="secondaryLabel" /> : null}
+    </HStack>
+  )
   return (
     <VStack alignment="leading" spacing={10}>
-      <Text font="title2" fontWeight="bold" padding={{ horizontal: 20 }}>{title}</Text>
+      {destination ? <NavigationLink destination={destination} buttonStyle="plain">{heading}</NavigationLink> : heading}
       <LazyVGrid columns={[{ size: { type: "flexible" } }, { size: { type: "flexible" } }]} alignment="leading" spacing={14} padding={{ horizontal: 20 }}>
         {children}
       </LazyVGrid>
     </VStack>
+  )
+}
+
+/** A library item as a list row. */
+export function MediaRow({ media, onTap }: { media: MediaRef; onTap: () => void }) {
+  return (
+    <Button action={onTap}>
+      <HStack>
+        <Cover url={media.imageUrl} />
+        <VStack alignment="leading">
+          <Text lineLimit={1} foregroundStyle="label">{media.name}</Text>
+          <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{[KIND_LABEL[media.kind], media.owner].filter(Boolean).join(" · ")}</Text>
+        </VStack>
+        <Spacer />
+      </HStack>
+    </Button>
   )
 }
 

@@ -3,7 +3,7 @@ import { playStep, playSteps, startsMusic, withMedia } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
-import { findScenario, getState, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
+import { findScenario, getState, markPlayed, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
 import { GroupTarget, MediaRef, NowPlaying, PlayStep, PlayStrategy, Scenario, SonosSpeaker, SpeakerVolume, SpotifyOnSonos, Step } from "./types"
 
 const log = logger("play")
@@ -137,7 +137,7 @@ export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef 
   if (!continued) {
     if (!media) throw new Error(`Nothing to continue on ${coordinator.name}. Choose something to play.`)
     await startMedia(coordinator, media, shuffle, loop, opts)
-    if (!getState().library.some((m) => m.uri === media.uri)) saveMedia(media)
+    markPlayed(media)
   }
   setLastPaused([])
 

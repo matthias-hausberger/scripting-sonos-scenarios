@@ -1,8 +1,8 @@
 import { Button, HStack, Image, List, Navigation, NavigationStack, Script, ScrollView, Section, Tab, TabView, Text, VStack, useEffect, useState } from "scripting"
 import { NO_SPEAKERS_HELP, scanSpeakers } from "../lib/play"
-import { markBootFinished, useStore } from "../lib/store"
-import { MediaRef } from "../lib/types"
-import { AddCard, MediaCard, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
+import { byLastPlayed, markBootFinished, useStore } from "../lib/store"
+import { MediaKind, MediaRef } from "../lib/types"
+import { AddCard, MediaCard, MediaRow, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
 import { addMedia } from "./AddMedia"
 import { openMedia } from "./MediaSheet"
 import { NowPlayingSection } from "./NowPlaying"
@@ -10,13 +10,30 @@ import { ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
 import { openSettings } from "./Settings"
 import { coverOf, describeScenario } from "../lib/scenario"
 
+/** How many items each shelf on Home shows; its title opens the full list. */
+const SHELF_SIZE = 10
+
+function LibraryList({ title, kinds }: { title: string; kinds: MediaKind[] }) {
+  const s = useStore()
+  const [query, setQuery] = useState("")
+  const search = query.trim().toLowerCase()
+  const items = byLastPlayed(s.library).filter((m) => kinds.includes(m.kind) && `${m.name} ${m.owner ?? ""}`.toLowerCase().includes(search))
+  return (
+    <List navigationTitle={title} navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
+      {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
+      {items.map((m) => <MediaRow key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+    </List>
+  )
+}
+
 function HomeTab() {
   const s = useStore()
   const { busy, run } = useBusy()
   const { toast, show } = useToast()
   const visible = s.speakers.filter((x) => !x.invisible)
-  const playlists = s.library.filter((m) => m.kind === "playlist")
-  const others = s.library.filter((m) => m.kind !== "playlist")
+  const library = byLastPlayed(s.library)
+  const playlists = library.filter((m) => m.kind === "playlist")
+  const others = library.filter((m) => m.kind !== "playlist")
 
   async function scan() {
     await run("Looking for speakers", async (status) => {
@@ -66,15 +83,15 @@ function HomeTab() {
               />
             </VStack>
           ) : (
-            <Shelf title="Playlists">
-              {playlists.map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+            <Shelf title="Playlists" destination={<LibraryList title="Playlists" kinds={["playlist"]} />}>
+              {playlists.slice(0, SHELF_SIZE).map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
               <AddCard label="Add playlist" onTap={add} />
             </Shelf>
           )}
 
           {others.length ? (
-            <Shelf title="Albums & Songs">
-              {others.map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
+            <Shelf title="Albums & Songs" destination={<LibraryList title="Albums & Songs" kinds={["album", "track"]} />}>
+              {others.slice(0, SHELF_SIZE).map((m: MediaRef) => <MediaCard key={m.uri} media={m} onTap={() => openMedia(m)} />)}
               <AddCard label="Add album or song" onTap={add} />
             </Shelf>
           ) : null}

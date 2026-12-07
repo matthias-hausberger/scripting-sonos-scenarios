@@ -75,8 +75,8 @@ function whereHelp(st: PlayStep): string {
   if (st.where === "speakers") return st.action === "pause" ? "A group is paused as a whole." : "The first speaker leads the group."
   if (st.where === "allPlaying") return st.action === "toggle" ? "Pauses every playing group. The next run starts those again." : "Pauses every playing group."
   return st.action === "pause"
-    ? "The speaker or group that is playing when the scenario runs."
-    : "The speaker or group that is playing when the scenario runs. If nothing plays, what was paused last."
+    ? "The speaker or group that is playing at that moment."
+    : "The speaker or group that is playing at that moment. If nothing plays, what was paused last."
 }
 
 function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
@@ -146,8 +146,8 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
             footer={<Text>{st.keepCurrent ? "Continues what the speakers have. The item is only played when there is nothing to continue." : "Switches to this item, whatever played before."}</Text>}
           >
             <Picker title="Music" pickerStyle="segmented" value={st.keepCurrent ? "current" : "item"} onChanged={(v: string) => setStep({ ...st, keepCurrent: v === "current" })}>
-              <Text tag="current">Continue current</Text>
               <Text tag="item">Play an item</Text>
+              <Text tag="current">Continue current</Text>
             </Picker>
             {st.media ? (
               <HStack>

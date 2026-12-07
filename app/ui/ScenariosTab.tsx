@@ -1,13 +1,13 @@
 import { Button, HStack, Image, List, Menu, Navigation, Script, Section, Spacer, Text, TextField, VStack, useState } from "scripting"
 import { afterPlay } from "../lib/liveactivityStart"
 import { playScenario } from "../lib/play"
-import { coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
+import { commandFor, coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
 import { bundleForScenario, saveBundleFile, shareLink } from "../lib/share"
 import { playStep, startsMusic } from "../lib/steps"
-import { deleteScenario, getState, newId, saveScenario, useStore } from "../lib/store"
+import { byLastPlayed, deleteScenario, getState, newId, saveScenario, useStore } from "../lib/store"
 import { MediaRef, Scenario, Step } from "../lib/types"
 import { addMedia } from "./AddMedia"
-import { BusyRow, Cover, KIND_LABEL, Prompt, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
+import { BusyRow, Cover, KIND_LABEL, MediaRow, Prompt, SHORTCUT_URL, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
 import { openSettings } from "./Settings"
 import { STEP_ICON, STEP_LABEL, editStep, stepIcon } from "./StepEditor"
 
@@ -32,6 +32,50 @@ export function newScenario(media?: MediaRef): Promise<Scenario | undefined> {
 
 export function pickMedia(): Promise<MediaRef | undefined> {
   return presentSheet<MediaRef>(<MediaPicker />)
+}
+
+const STEP_TYPES: Step["type"][] = ["play", "join", "leave", "volume"]
+
+/** Defines one action and hands its config to a Shortcut, without saving a scenario. */
+async function directShortcut(type: Step["type"]) {
+  const step = await editStep(newStep(type), true)
+  if (step) await presentSheet(<DirectShortcut initial={step} />)
+}
+
+function DirectShortcut({ initial }: { initial: Step }) {
+  const dismiss = Navigation.useDismiss()
+  const { toast, show } = useToast()
+  const [step, setStep] = useState(initial)
+  const config = commandFor(step)
+  return (
+    <List
+      navigationTitle="iOS Shortcut"
+      navigationBarTitleDisplayMode="inline"
+      toast={toast}
+      toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
+    >
+      <Section header={<Text>Action</Text>}>
+        <HStack alignment="top">
+          <Image systemName={stepIcon(step)} foregroundStyle="systemGreen" frame={{ width: 28 }} />
+          <Text font="subheadline">{describeStep(step)}</Text>
+          <Spacer />
+        </HStack>
+        <Button
+          title="Change"
+          systemImage="slider.horizontal.3"
+          action={async () => {
+            const edited = await editStep(step, true)
+            if (edited) setStep(edited)
+          }}
+        />
+      </Section>
+      <Section header={<Text>Config</Text>} footer={<Text>Copy the config, open Shortcuts, add the shortcut and paste when it asks. Changing the action later means pasting the new config.</Text>}>
+        <Text font="caption" foregroundStyle="secondaryLabel" textSelection>{config}</Text>
+        <Button title="Copy config" systemImage="doc.on.doc" action={async () => { await copy(config); show("Copied") }} />
+        <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL(SHORTCUT_URL)} />
+      </Section>
+    </List>
+  )
 }
 
 export function ScenariosTab() {
@@ -105,6 +149,11 @@ export function ScenariosTab() {
           </Button>
         </Section>
       ) : null}
+      <Section footer={<Text>An alternative to a scenario: define a single action and put its config straight into an iOS Shortcut or NFC automation.</Text>}>
+        <Menu title="Create iOS Shortcut directly" systemImage="plus.app" font="subheadline">
+          {STEP_TYPES.map((t) => <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => directShortcut(t)} />)}
+        </Menu>
+      </Section>
     </List>
   )
 }
@@ -256,7 +305,7 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
           </Button>
         ))}
         <Menu title="Add step" systemImage="plus">
-          {(["play", "join", "leave", "volume"] as Step["type"][]).map((t) => (
+          {STEP_TYPES.map((t) => (
             <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => addStep(t)} />
           ))}
         </Menu>
@@ -285,18 +334,7 @@ function MediaPicker() {
         />
       </Section>
       <Section header={<Text>{`Library (${s.library.length})`}</Text>}>
-        {s.library.map((m) => (
-          <Button key={m.uri} action={() => dismiss(m)}>
-            <HStack>
-              <Cover url={m.imageUrl} />
-              <VStack alignment="leading">
-                <Text lineLimit={1} foregroundStyle="label">{m.name}</Text>
-                <Text font="caption" foregroundStyle="secondaryLabel">{KIND_LABEL[m.kind]}</Text>
-              </VStack>
-              <Spacer />
-            </HStack>
-          </Button>
-        ))}
+        {byLastPlayed(s.library).map((m) => <MediaRow key={m.uri} media={m} onTap={() => dismiss(m)} />)}
       </Section>
     </List>
   )

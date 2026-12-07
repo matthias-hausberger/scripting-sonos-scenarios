@@ -1,6 +1,7 @@
 // Helpers around scenarios and their steps: migration of the old single-play format, lookups and descriptions.
 
 import { getState, speakerName } from "./store"
+import { webUrl } from "./spotify"
 import { playStep, startsMusic } from "./steps"
 import { GroupTarget, PlayStep, Scenario, SpeakerVolume, Step } from "./types"
 
@@ -54,6 +55,31 @@ export function describeScenario(sc: Scenario): string {
   if (sc.steps.length === 0) return "No steps"
   if (sc.steps.length === 1) return describeStep(sc.steps[0])
   return `${sc.steps.length} steps · ${describeStep(sc.steps[0])}`
+}
+
+/** The step as the config a Shortcut passes in; `handleCommand` reads it back. */
+export function commandFor(step: Step): string {
+  const target = (t: GroupTarget) => (t.kind === "playing" ? "playing" : t.kind === "allPlaying" ? "all" : t.uuid)
+  switch (step.type) {
+    case "play": {
+      const starts = startsMusic(step)
+      const where =
+        step.where === "speakers"
+          ? { speakers: step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: starts ? m.volume ?? undefined : undefined })) }
+          : { on: step.where === "playing" ? "playing" : "all" }
+      const what =
+        starts && step.media
+          ? { media: webUrl(step.media.uri), keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
+          : {}
+      return JSON.stringify({ action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined })
+    }
+    case "join":
+      return JSON.stringify({ action: "join", speaker: step.speaker, to: target(step.target), volume: step.volume ?? undefined })
+    case "leave":
+      return JSON.stringify({ action: "leave", speaker: step.speaker })
+    case "volume":
+      return JSON.stringify({ action: "volume", speaker: step.speaker, target: step.speaker === "all" ? target(step.target) : undefined, [step.mode]: step.value })
+  }
 }
 
 /** `canPlay` is false when another step of the scenario already starts music. */

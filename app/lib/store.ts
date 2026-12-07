@@ -166,11 +166,22 @@ export function deleteScenario(id: string) {
   emit()
 }
 
-/** Adds or updates a library item (matched by URI); newest first. */
+/** Adds or updates a library item (matched by URI). */
 export function saveMedia(media: MediaRef) {
-  state = { ...state, library: [media, ...state.library.filter((m) => m.uri !== media.uri)] }
+  const old = state.library.find((m) => m.uri === media.uri)
+  const item = { ...old, ...media, usedAt: old ? media.usedAt ?? old.usedAt : Date.now() }
+  state = { ...state, library: [item, ...state.library.filter((m) => m.uri !== media.uri)] }
   persist(K.library, state.library)
   emit()
+}
+
+/** Moves an item to the top of the lists, saving it first if needed. */
+export function markPlayed(media: MediaRef) {
+  saveMedia({ ...(state.library.find((m) => m.uri === media.uri) ?? media), usedAt: Date.now() })
+}
+
+export function byLastPlayed(list: MediaRef[]): MediaRef[] {
+  return [...list].sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
 }
 
 /** Removes a library item and the scenarios that play it. */

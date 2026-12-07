@@ -31,7 +31,7 @@ function Guide() {
       <Section header={<Text>Start a scenario with a Shortcut</Text>}>
         <Steps
           lines={[
-            "Open a scenario and tap Create iOS Shortcut. The config is copied to your clipboard.",
+            "Open a scenario and tap Create iOS Shortcut. The config is copied to your clipboard. Without a scenario: Scenarios → Create iOS Shortcut directly.",
             "Tap Open Shortcut and add it. When it asks for the config, paste.",
           ]}
         />

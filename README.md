@@ -71,7 +71,7 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 ## Concepts
 
-- **Library:** saved Spotify playlists, albums and songs (Home tab).
+- **Library:** saved Spotify playlists, albums and songs (Home tab), the last played first. Home shows 10 per shelf; a shelf title opens the full, searchable list.
 - **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
   - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
     - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
@@ -88,6 +88,8 @@ Opening an item on Home, or sharing a playlist, album or song from Spotify to th
 The **Now playing** block at the bottom of the Home tab controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
 
 ## Shortcuts and NFC
+
+Without a scenario: Scenarios tab → **Create iOS Shortcut directly**, define one action (any step type), copy the config and open the shortcut.
 
 In the app: open a scenario → **Create iOS Shortcut**. The config is copied to the clipboard; tap **Open Shortcut** (a [public iCloud shortcut](https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e)), add it, and paste when it asks for the config. Or tap *Copy shortcut info* and build your own with **Scripting › Run Intent Script**, script *Sonos Scenarios*, pasting the info into **Texts** (the “Parameter” slot expects a file). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
 

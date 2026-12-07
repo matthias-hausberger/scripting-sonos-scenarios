@@ -58,6 +58,8 @@ export interface MediaRef {
   /** Owner (playlists) or other secondary line. */
   owner?: string
   imageUrl?: string
+  /** When it was last played, or saved if not played since; lists are sorted by it. */
+  usedAt?: number
   /** `sn` of the Spotify account that played this item last; tried first next time. */
   account?: string
 }

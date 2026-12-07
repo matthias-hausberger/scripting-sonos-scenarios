@@ -1,10 +1,10 @@
 import { Button, HStack, Image, List, Menu, Navigation, Section, Spacer, Text, Toggle, VStack, useEffect, useState } from "scripting"
-import { describeSpeakers } from "../lib/scenario"
+import { commandFor, describeSpeakers } from "../lib/scenario"
 import { PlayingGroup, currentlyPlaying, playOnSpeakers } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
-import { mediaUrisOf, playSteps, startsMusic } from "../lib/steps"
-import { removeMedia, saveMedia, speakerName, useStore } from "../lib/store"
+import { mediaUrisOf, playStep, playSteps, startsMusic } from "../lib/steps"
+import { removeMedia, saveMedia, useStore } from "../lib/store"
 import { MediaRef, SpeakerVolume } from "../lib/types"
 import { BusyRow, Cover, KIND_LABEL, offerShortcut, presentSheet, useBusy, useToast } from "./common"
 import { isSameGroup, selectSpeakers } from "./SpeakerSelect"
@@ -42,12 +42,9 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
     return picked
   }
 
-  const shortcut = (target: Record<string, unknown>) => offerShortcut(JSON.stringify({ action: "play", media: spotify.webUrl(media.uri), ...target }))
-
   async function shortcutOnSpeakers() {
     const target = speakers.length ? speakers : await pick()
-    if (!target) return
-    await shortcut({ speakers: target.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: m.volume ?? undefined })), shuffle, loop })
+    if (target) await offerShortcut(commandFor(playStep({ speakers: target, media, shuffle, loop })))
   }
 
   return (
@@ -113,10 +110,10 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
         )}
         <Menu title="Create iOS Shortcut" systemImage="plus.app">
           <Button title="On these speakers" systemImage="hifispeaker.2" action={shortcutOnSpeakers} />
-          <Button title="On whatever is playing" systemImage="waveform" action={() => shortcut({ on: "playing", shuffle, loop })} />
+          <Button title="On whatever is playing" systemImage="waveform" action={() => offerShortcut(commandFor(playStep({ where: "playing", media, shuffle, loop })))} />
           {playable.length ? (
             <Menu title="With a scenario" systemImage="play.square.stack">
-              {playable.map((sc) => <Button key={sc.id} title={sc.name} action={() => shortcut({ id: sc.id })} />)}
+              {playable.map((sc) => <Button key={sc.id} title={sc.name} action={() => offerShortcut(JSON.stringify({ action: "play", id: sc.id, media: spotify.webUrl(media.uri) }))} />)}
             </Menu>
           ) : null}
         </Menu>
