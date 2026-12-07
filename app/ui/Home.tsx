@@ -5,8 +5,7 @@ import { MediaRef } from "../lib/types"
 import { AddCard, MediaCard, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
 import { addMedia } from "./AddMedia"
 import { openMedia } from "./MediaSheet"
-import { MiniPlayer } from "./NowPlaying"
-import { PresetsTab } from "./PresetsTab"
+import { NowPlayingSection } from "./NowPlaying"
 import { ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
 import { openSettings } from "./Settings"
 import { coverOf, describeScenario } from "../lib/scenario"
@@ -42,7 +41,6 @@ function HomeTab() {
           topBarLeading: <Button title="Close" systemImage="xmark" action={() => Script.exit()} />,
           topBarTrailing: <Button title="Settings" systemImage="gearshape" action={() => openSettings()} />,
         }}
-        safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
       >
         <VStack alignment="leading" spacing={26} padding={{ vertical: 8 }}>
           {busy ? <HStack padding={{ horizontal: 20 }}><BusyRow text={busy} /></HStack> : null}
@@ -93,11 +91,13 @@ function HomeTab() {
               <Prompt
                 icon="play.square.stack.fill"
                 title="Create a scenario"
-                text="A scenario plays something on a preset (speakers and volumes). Shortcuts start scenarios."
+                text="A scenario plays something on speakers you choose, or changes groups and volumes. Shortcuts start scenarios."
                 primary={{ title: "New scenario", action: () => newScenario() }}
               />
             </VStack>
           ) : null}
+
+          <NowPlayingSection />
         </VStack>
       </ScrollView>
     </NavigationStack>
@@ -117,12 +117,7 @@ export function Home() {
       <Tab title="Home" systemImage="house" value={0}>
         <HomeTab />
       </Tab>
-      <Tab title="Presets" systemImage="hifispeaker.2" value={1}>
-        <NavigationStack>
-          <PresetsTab />
-        </NavigationStack>
-      </Tab>
-      <Tab title="Scenarios" systemImage="play.square.stack" value={2}>
+      <Tab title="Scenarios" systemImage="play.square.stack" value={1}>
         <NavigationStack>
           <ScenariosTab />
         </NavigationStack>

@@ -44,7 +44,7 @@ export function DebugScreen() {
         <Button title="Share log" systemImage="square.and.arrow.up" action={() => ShareSheet.present([exportLog()])} />
       </Section>
 
-      <Section header={<Text>Danger zone</Text>} footer={<Text>Deletes everything this script stored: library, presets, scenarios, speakers, settings and the Spotify login. The app then starts like on the first launch.</Text>}>
+      <Section header={<Text>Danger zone</Text>} footer={<Text>Deletes everything this script stored: library, scenarios, speakers, settings and the Spotify login. The app then starts like on the first launch.</Text>}>
         <Button
           title="Reset all data"
           systemImage="trash"

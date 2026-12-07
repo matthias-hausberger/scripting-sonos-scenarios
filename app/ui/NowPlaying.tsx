@@ -38,8 +38,22 @@ function useTransport() {
   }
 }
 
-/** Sonos-style bar above the tab bar: current track, play/pause, next and volume. */
-export function MiniPlayer() {
+/** “Now playing” block at the end of the Home tab; nothing is shown while nothing plays. */
+export function NowPlayingSection() {
+  const np = useNowPlaying()
+  if (!np) return null
+  return (
+    <VStack alignment="leading" spacing={10}>
+      <Text font="title2" fontWeight="bold" padding={{ horizontal: 20 }}>Now playing</Text>
+      <VStack padding={{ horizontal: 16 }}>
+        <MiniPlayer />
+      </VStack>
+    </VStack>
+  )
+}
+
+/** Card with the current track, previous/play/next and volume. */
+function MiniPlayer() {
   const np = useNowPlaying()
   const t = useTransport()
   if (!np) return null
@@ -139,6 +153,12 @@ function NowPlayingSheet() {
           </HStack>
         </VStack>
       </Section>
+      <Section header={<Text>Volume</Text>} footer={<Text>The top slider moves all speakers together by the same amount, between 0 and 100. The speaker icons change by 1.</Text>}>
+        <AllVolume np={np} onStep={(d) => t.volume(np, d)} />
+        {np.members.length > 1
+          ? np.members.map((m) => <SpeakerSlider key={m.uuid} np={np} member={m} />)
+          : null}
+      </Section>
       <Section header={<Text>Speakers in this group</Text>} footer={<Text>Adding a speaker makes it play what this group plays. Removing it takes it out of the group.</Text>}>
         {np.members.map((m) => (
           <HStack key={m.uuid}>
@@ -166,27 +186,108 @@ function NowPlayingSheet() {
           </Menu>
         ) : null}
       </Section>
-      <Section header={<Text>Volume</Text>} footer={<Text>{`Drag a slider to change that speaker live. The buttons change all speakers by ${VOLUME_STEP}.`}</Text>}>
-        <HStack>
-          <Button action={() => t.volume(np, -VOLUME_STEP)} buttonStyle="borderless">
-            <HStack spacing={6}>
-              <Image systemName="speaker.minus.fill" />
-              <Text>{`All −${VOLUME_STEP}`}</Text>
-            </HStack>
-          </Button>
-          <Spacer />
-          <Button action={() => t.volume(np, VOLUME_STEP)} buttonStyle="borderless">
-            <HStack spacing={6}>
-              <Text>{`All +${VOLUME_STEP}`}</Text>
-              <Image systemName="speaker.plus.fill" />
-            </HStack>
-          </Button>
-        </HStack>
-        {np.members.map((m) => (
-          <SpeakerSlider key={m.uuid} np={np} member={m} />
-        ))}
-      </Section>
     </List>
+  )
+}
+
+const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
+
+/** A volume slider with a −1 and +1 button at its ends. */
+function SliderRow({
+  label,
+  value,
+  onChanged,
+  onEditingChanged,
+  onStep,
+  bold = false,
+}: {
+  label: string
+  value: number
+  onChanged: (v: number) => void
+  onEditingChanged: (editing: boolean) => void
+  onStep: (delta: number) => void
+  bold?: boolean
+}) {
+  return (
+    <VStack alignment="leading" spacing={2}>
+      <HStack>
+        <Text fontWeight={bold ? "semibold" : "regular"}>{label}</Text>
+        <Spacer />
+        <Text foregroundStyle="secondaryLabel">{String(value)}</Text>
+      </HStack>
+      <HStack spacing={10}>
+        <Button action={() => onStep(-1)} buttonStyle="borderless">
+          <Image systemName="speaker.fill" foregroundStyle="secondaryLabel" frame={{ width: 28, height: 28 }} />
+        </Button>
+        <Slider min={0} max={100} step={1} value={value} onChanged={onChanged} onEditingChanged={onEditingChanged} />
+        <Button action={() => onStep(1)} buttonStyle="borderless">
+          <Image systemName="speaker.wave.3.fill" foregroundStyle="secondaryLabel" frame={{ width: 32, height: 28 }} />
+        </Button>
+      </HStack>
+    </VStack>
+  )
+}
+
+/**
+ * One slider for the whole group. It shows the average and moves every speaker by the same amount
+ * (+10 raises each by 10, stopping at 100; −10 lowers each by 10, stopping at 0).
+ */
+function AllVolume({ np, onStep }: { np: NowPlaying; onStep: (delta: number) => void }) {
+  const average = () => Math.round(np.members.reduce((sum, m) => sum + m.volume, 0) / Math.max(1, np.members.length))
+  const key = np.members.map((m) => m.volume).join(",")
+  const [value, setValue] = useState(average())
+  const editing = useRef(false)
+  const base = useRef<number[]>([])
+  const baseAverage = useRef(0)
+  const latest = useRef(average())
+  const lastSent = useRef(0)
+
+  useEffect(() => {
+    if (!editing.current) {
+      setValue(average())
+      latest.current = average()
+    }
+  }, [key])
+
+  function begin() {
+    if (editing.current) return
+    editing.current = true
+    base.current = np.members.map((m) => m.volume)
+    baseAverage.current = average()
+  }
+
+  const targets = (v: number) => base.current.map((b) => clamp100(b + (v - baseAverage.current)))
+
+  function send(v: number) {
+    lastSent.current = Date.now()
+    targets(v).forEach((volume, i) => {
+      sonos.setVolume(np.members[i].ip, volume).catch((e) => log("warn", "nowplaying", `Volume on ${np.members[i].name} failed`, errorMessage(e)))
+    })
+  }
+
+  return (
+    <SliderRow
+      label={np.members.length > 1 ? "All speakers" : np.members[0]?.name ?? "Volume"}
+      bold
+      value={value}
+      onChanged={(v) => {
+        begin()
+        const r = Math.round(v)
+        latest.current = r
+        setValue(r)
+        holdPolling(3000)
+        if (Date.now() - lastSent.current >= 120) send(r)
+      }}
+      onEditingChanged={(isEditing) => {
+        holdPolling(3000)
+        if (isEditing) return begin()
+        send(latest.current)
+        const t = targets(latest.current)
+        setNowPlaying({ ...np, members: np.members.map((m, i) => ({ ...m, volume: t[i] })) })
+        editing.current = false
+      }}
+      onStep={onStep}
+    />
   )
 }
 
@@ -209,38 +310,40 @@ function SpeakerSlider({ np, member }: { np: NowPlaying; member: NowPlaying["mem
     sonos.setVolume(member.ip, volume).catch((e) => log("warn", "nowplaying", `Volume on ${member.name} failed`, errorMessage(e)))
   }
 
+  function commit(volume: number) {
+    setNowPlaying({ ...np, members: np.members.map((m) => (m.uuid === member.uuid ? { ...m, volume } : m)) })
+  }
+
   return (
-    <VStack alignment="leading" spacing={2}>
-      <HStack>
-        <Text>{member.name}</Text>
-        <Spacer />
-        <Text foregroundStyle="secondaryLabel">{String(value)}</Text>
-      </HStack>
-      <HStack spacing={10}>
-        <Image systemName="speaker.fill" foregroundStyle="secondaryLabel" />
-        <Slider
-          min={0}
-          max={100}
-          step={1}
-          value={value}
-          onChanged={(v: number) => {
-            const r = Math.round(v)
-            latest.current = r
-            setValue(r)
-            holdPolling(3000)
-            if (Date.now() - lastSent.current >= 100) send(r)
-          }}
-          onEditingChanged={(isEditing: boolean) => {
-            editing.current = isEditing
-            holdPolling(3000)
-            if (!isEditing) {
-              send(latest.current)
-              setNowPlaying({ ...np, members: np.members.map((m) => (m.uuid === member.uuid ? { ...m, volume: latest.current } : m)) })
-            }
-          }}
-        />
-        <Image systemName="speaker.wave.3.fill" foregroundStyle="secondaryLabel" />
-      </HStack>
-    </VStack>
+    <SliderRow
+      label={member.name}
+      value={value}
+      onChanged={(v) => {
+        const r = Math.round(v)
+        latest.current = r
+        setValue(r)
+        holdPolling(3000)
+        if (Date.now() - lastSent.current >= 100) send(r)
+      }}
+      onEditingChanged={(isEditing) => {
+        editing.current = isEditing
+        holdPolling(3000)
+        if (!isEditing) {
+          send(latest.current)
+          commit(latest.current)
+        }
+      }}
+      onStep={async (d) => {
+        holdPolling(2000)
+        try {
+          const next = await sonos.changeVolume(member.ip, d)
+          latest.current = next
+          setValue(next)
+          commit(next)
+        } catch (e) {
+          log("warn", "nowplaying", `Volume on ${member.name} failed`, errorMessage(e))
+        }
+      }}
+    />
   )
 }

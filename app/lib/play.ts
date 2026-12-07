@@ -1,10 +1,10 @@
 import { cacheCover } from "./cover"
-import { presetIdsOf } from "./steps"
+import { playSteps } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
-import { findPreset, findScenario, getState, saveMedia, setLastCoordinator, setSpeakers, speakerName, updateSettings } from "./store"
-import { GroupTarget, MediaRef, NowPlaying, PlayStrategy, Preset, Scenario, SonosSpeaker, SpotifyOnSonos, Step } from "./types"
+import { findScenario, getState, saveMedia, setLastCoordinator, setSpeakers, speakerName, updateSettings } from "./store"
+import { GroupTarget, MediaRef, NowPlaying, PlayStrategy, Scenario, SonosSpeaker, SpeakerVolume, SpotifyOnSonos, Step } from "./types"
 
 const log = logger("play")
 
@@ -50,15 +50,15 @@ export interface PlayOptions {
   onStatus?: (text: string) => void
 }
 
-/** Groups the preset's speakers, sets their volumes and starts `media`. Throws with a readable message on failure. */
-export async function playOnPreset(preset: Preset, media: MediaRef, opts: PlayOptions = {}): Promise<string> {
+/** Groups the speakers, sets their volumes and starts `media`. The first speaker leads the group. Throws with a readable message on failure. */
+export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef, opts: PlayOptions = {}): Promise<string> {
   const started = Date.now()
   const shuffle = opts.shuffle ?? false
   const loop = opts.loop ?? false
   const pauseOthers = opts.pauseOthers ?? false
-  log.info(`▶ “${media.name}” on preset “${preset.name}”`, { preset, media, shuffle, loop, pauseOthers, strategy: opts.strategy })
-  if (preset.members.length === 0) throw new Error(`Preset “${preset.name}” has no speakers`)
-  const uuids = preset.members.map((m) => m.uuid)
+  log.info(`▶ “${media.name}”`, { speakers, media, shuffle, loop, pauseOthers, strategy: opts.strategy })
+  if (speakers.length === 0) throw new Error("No speakers selected")
+  const uuids = speakers.map((m) => m.uuid)
 
   opts.onStatus?.("Reading Sonos topology…")
   const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
@@ -79,7 +79,7 @@ export async function playOnPreset(preset: Preset, media: MediaRef, opts: PlayOp
   }
 
   opts.onStatus?.("Setting volume…")
-  for (const m of preset.members) {
+  for (const m of speakers) {
     const sp = topology.find((t) => t.uuid === m.uuid)
     if (!sp || m.volume === null) continue
     try {
@@ -95,7 +95,7 @@ export async function playOnPreset(preset: Preset, media: MediaRef, opts: PlayOp
     await playViaConnect(coordinator, media, shuffle, loop)
   } else {
     try {
-      await playViaQueue(coordinator, preset, media, shuffle, loop)
+      await playViaQueue(coordinator, media, shuffle, loop)
     } catch (e) {
       if (opts.strategy || !settings.spotifyConnectFallback || !spotify.isConnected()) throw e
       log.warn("Local queue failed, falling back to Spotify Connect", errorMessage(e))
@@ -143,22 +143,33 @@ function groupOf(topology: SonosSpeaker[], uuid: string): Group | null {
   return { coordinator, members: topology.filter((t) => !t.invisible && (t.coordinator ?? t.uuid) === coordinator.uuid) }
 }
 
+/** Every group that is playing right now, found by asking each group's leader. */
+async function playingGroups(topology: SonosSpeaker[]): Promise<Group[]> {
+  const leaders = topology.filter((t) => !t.invisible && (t.coordinator === t.uuid || !t.coordinator))
+  const states = await Promise.all(leaders.map(async (c) => ({ c, state: await sonos.getTransportState(c.ip).catch(() => "UNKNOWN") })))
+  return states
+    .filter((x) => x.state === "PLAYING" || x.state === "TRANSITIONING")
+    .map((x) => groupOf(topology, x.c.uuid))
+    .filter((g): g is Group => !!g)
+}
+
 /**
- * The group a step acts on. `playing` scans the speakers for what is playing right now, whoever started it
- * (this app, the Sonos app, Spotify); with several playing groups the first one found is used.
+ * The groups a step acts on. `playing` scans the speakers for what is playing right now, whoever started it
+ * (this app, the Sonos app, Spotify); with several playing groups the first one found is used. `allPlaying`
+ * returns every playing group, possibly none.
  */
-async function resolveGroup(target: GroupTarget, topology: SonosSpeaker[]): Promise<Group> {
+async function resolveGroups(target: GroupTarget, topology: SonosSpeaker[]): Promise<Group[]> {
+  if (target.kind === "allPlaying") return playingGroups(topology)
   if (target.kind === "playing") {
     const np = await getNowPlaying(undefined, false)
     const group = np ? groupOf(topology, np.coordinatorUuid) : null
     if (!group) throw new Error("Nothing is playing")
-    return group
+    return [group]
   }
-  const uuid = target.kind === "speaker" ? target.uuid : findPreset(target.presetId)?.members[0]?.uuid
-  if (!uuid) throw new Error(target.kind === "preset" ? "The preset of this step no longer exists" : "No speaker selected")
-  const group = groupOf(topology, uuid)
-  if (!group) throw new Error(`${speakerName(uuid)} was not found. Scan for speakers again.`)
-  return group
+  if (!target.uuid) throw new Error("No speaker selected")
+  const group = groupOf(topology, target.uuid)
+  if (!group) throw new Error(`${speakerName(target.uuid)} was not found. Scan for speakers again.`)
+  return [group]
 }
 
 function speakerByUuid(topology: SonosSpeaker[], uuid: string): SonosSpeaker {
@@ -171,15 +182,14 @@ function speakerByUuid(topology: SonosSpeaker[], uuid: string): SonosSpeaker {
 export async function runStep(step: Step, opts: PlayOptions = {}): Promise<string> {
   log.info(`Step ${step.type}`, step)
   if (step.type === "play") {
-    const preset = findPreset(step.presetId)
-    if (!preset) throw new Error("The preset of this step no longer exists")
-    return playOnPreset(preset, step.media, { shuffle: step.shuffle, loop: step.loop, pauseOthers: step.pauseOthers, ...opts })
+    return playOnSpeakers(step.speakers, step.media, { shuffle: step.shuffle, loop: step.loop, pauseOthers: step.pauseOthers, ...opts })
   }
   const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
   switch (step.type) {
     case "join": {
       const sp = speakerByUuid(topology, step.speaker)
-      const group = await resolveGroup(step.target, topology)
+      if (step.target.kind === "allPlaying") throw new Error("Adding a speaker needs one group, not all playing speakers")
+      const group = (await resolveGroups(step.target, topology))[0]
       if (group.members.some((m) => m.uuid === sp.uuid)) {
         if (step.volume !== null) await sonos.setVolume(sp.ip, step.volume)
         return `${sp.name} is already in the group of ${group.coordinator.name}`
@@ -196,7 +206,8 @@ export async function runStep(step: Step, opts: PlayOptions = {}): Promise<strin
     }
     case "volume": {
       const targets =
-        step.speaker === "all" ? (await resolveGroup(step.target, topology)).members : [speakerByUuid(topology, step.speaker)]
+        step.speaker === "all" ? (await resolveGroups(step.target, topology)).flatMap((g) => g.members) : [speakerByUuid(topology, step.speaker)]
+      if (targets.length === 0) return "Nothing is playing"
       for (const sp of targets) {
         if (step.mode === "set") await sonos.setVolume(sp.ip, Math.max(0, Math.min(100, Math.round(step.value))))
         else await sonos.changeVolume(sp.ip, step.value)
@@ -204,9 +215,16 @@ export async function runStep(step: Step, opts: PlayOptions = {}): Promise<strin
       return `${step.mode === "set" ? "Set" : "Changed"} volume on ${targets.map((t) => t.name).join(", ")}`
     }
     case "pause": {
-      const group = await resolveGroup(step.target, topology)
-      await sonos.pause(group.coordinator.ip)
-      return `Paused ${group.coordinator.name}${group.members.length > 1 ? ` +${group.members.length - 1}` : ""}`
+      let groups: Group[]
+      try {
+        groups = await resolveGroups(step.target, topology)
+      } catch (e) {
+        if (step.target.kind === "playing" && errorMessage(e) === "Nothing is playing") return "Nothing was playing"
+        throw e
+      }
+      if (groups.length === 0) return "Nothing was playing"
+      for (const g of groups) await sonos.pause(g.coordinator.ip)
+      return `Paused ${groups.map((g) => `${g.coordinator.name}${g.members.length > 1 ? ` +${g.members.length - 1}` : ""}`).join(", ")}`
     }
   }
 }
@@ -223,8 +241,7 @@ export function stepFromCommand(cmd: Record<string, any>): Step {
   const target = (value: unknown): GroupTarget => {
     const key = String(value ?? "playing").trim().toLowerCase()
     if (key === "playing") return { kind: "playing" }
-    const preset = getState().presets.find((p) => p.name.trim().toLowerCase() === key || p.id === value)
-    if (preset) return { kind: "preset", presetId: preset.id }
+    if (key === "all") return { kind: "allPlaying" }
     return { kind: "speaker", uuid: bySpeaker(value) }
   }
   switch (String(cmd.action)) {
@@ -247,8 +264,8 @@ export function stepFromCommand(cmd: Record<string, any>): Step {
   }
 }
 
-/** Base account values plus every account linked in Sonos, ordered by preference (preset choice, last working, first). */
-export async function accountCandidates(coordinator: SonosSpeaker, preset: Preset | null, media: MediaRef): Promise<SpotifyOnSonos[]> {
+/** Base account values plus every account linked in Sonos, ordered by preference (last working for this item, first). */
+export async function accountCandidates(coordinator: SonosSpeaker, media: MediaRef): Promise<SpotifyOnSonos[]> {
   let base = getState().settings.spotifyOnSonos
   if (!base) {
     base = await sonos.resolveSpotifyAccount(coordinator.ip)
@@ -265,13 +282,13 @@ export async function accountCandidates(coordinator: SonosSpeaker, preset: Prese
   } catch (e) {
     log.debug("Listing Spotify accounts failed", errorMessage(e))
   }
-  const order = [preset?.spotifyAccount, media.account, base.sn, ...accounts.map((a) => a.sn)].filter((x): x is string => !!x)
+  const order = [media.account, base.sn, ...accounts.map((a) => a.sn)].filter((x): x is string => !!x)
   return [...new Set(order)].map((sn) => ({ ...base!, sn }))
 }
 
 /** Plays via the Sonos queue; when an account cannot play the item, the next linked account is tried. */
-async function playViaQueue(coordinator: SonosSpeaker, preset: Preset, media: MediaRef, shuffle: boolean, loop: boolean) {
-  const candidates = await accountCandidates(coordinator, preset, media)
+async function playViaQueue(coordinator: SonosSpeaker, media: MediaRef, shuffle: boolean, loop: boolean) {
+  const candidates = await accountCandidates(coordinator, media)
   let firstError: unknown
   for (const acc of candidates) {
     try {
@@ -376,7 +393,13 @@ export async function skipNext(np: NowPlaying): Promise<void> {
 
 // ---------------------------------------------------------------- Shortcuts
 
-/** Handles the input a Shortcut passes: a scenario name, "list", or a JSON command. */
+/** Finds a scenario by its id (`id`, or `scenario` holding an id). */
+function lookupScenario(cmd: Record<string, any>) {
+  const id = String(cmd.id ?? cmd.scenario ?? "").trim()
+  return id ? findScenario(id) : undefined
+}
+
+/** Handles the input a Shortcut passes: a scenario id, "list", or a JSON command. */
 export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown; played?: boolean }> {
   const s = getState()
   let cmd: Record<string, any>
@@ -402,14 +425,14 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   }
   log.info("Command", cmd)
 
-  const action = String(cmd.action ?? (cmd.scenario ? "play" : "list")).toLowerCase()
+  const action = String(cmd.action ?? (cmd.id || cmd.scenario ? "play" : "list")).toLowerCase()
   if (action === "list") {
-    const names = s.scenarios.map((sc) => sc.name)
-    return { ok: true, message: names.join("\n"), data: names }
+    const list = s.scenarios.map((sc) => ({ id: sc.id, name: sc.name }))
+    return { ok: true, message: JSON.stringify(list), data: list }
   }
   if (action === "play") {
-    const scenario = findScenario(String(cmd.scenario ?? ""))
-    if (!scenario) return { ok: false, message: `No scenario named “${cmd.scenario}”. Available: ${s.scenarios.map((sc) => sc.name).join(", ") || "none"}` }
+    const scenario = lookupScenario(cmd)
+    if (!scenario) return { ok: false, message: `No scenario with id “${cmd.id ?? cmd.scenario}”. Available: ${s.scenarios.map((sc) => `${sc.name} (${sc.id})`).join(", ") || "none"}` }
     const steps = scenario.steps.map((st) =>
       st.type === "play"
         ? { ...st, shuffle: typeof cmd.shuffle === "boolean" ? cmd.shuffle : st.shuffle, loop: typeof cmd.loop === "boolean" ? cmd.loop : st.loop }
@@ -425,22 +448,12 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   // Controls act on one group only; other groups that are playing keep playing.
   const target = typeof cmd.coordinator === "string" ? cmd.coordinator : undefined
   if (action === "pause" || action === "stop") {
-    if (cmd.all === true) {
-      const topology = await refreshTopology(false)
-      for (const c of topology.filter((t) => !t.invisible && (t.coordinator === t.uuid || !t.coordinator))) {
-        try {
-          await sonos.pause(c.ip)
-        } catch (e) {
-          log.debug(`Pause on ${c.name} failed`, errorMessage(e))
-        }
-      }
-      return { ok: true, message: "Paused all speakers" }
-    }
+    if (cmd.all === true) return { ok: true, message: await runStep({ type: "pause", target: { kind: "allPlaying" } }, { allowScan: false }) }
     let uuid = target
-    if (cmd.scenario) {
-      const sc = findScenario(String(cmd.scenario))
-      uuid = sc ? findPreset(presetIdsOf(sc)[0] ?? "")?.members[0]?.uuid : undefined
-      if (!uuid) return { ok: false, message: `No scenario named “${cmd.scenario}”` }
+    if (cmd.id || cmd.scenario) {
+      const sc = lookupScenario(cmd)
+      uuid = sc ? playSteps(sc)[0]?.speakers[0]?.uuid : undefined
+      if (!uuid) return { ok: false, message: `No scenario “${cmd.id ?? cmd.scenario}”` }
     }
     const np = await getNowPlaying(uuid, false)
     if (!np) return { ok: true, message: "Nothing is playing" }

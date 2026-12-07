@@ -5,6 +5,7 @@ import { Script } from "scripting"
 import { errorMessage, formatEntry, getLog, logger, setVerbose } from "./log"
 import { loadCover } from "./cover"
 import { describeStep } from "./scenario"
+import { playSteps } from "./steps"
 import { accountCandidates, getNowPlaying, knownIps, refreshTopology } from "./play"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
@@ -153,14 +154,16 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
     const img = loadCover(np.coverPath)
     return `cover url: ${np.imageUrl ?? "none"}\nlocal file: ${np.coverPath ?? "none"}\ndecodes as image: ${img ? `yes (${img.width}x${img.height})` : "no"}\nshared folder: ${FileManager.appGroupDocumentsDirectory}`
   })
-  for (const preset of state.presets) {
-    const missing = preset.members.filter((m) => !topology.some((t) => t.uuid === m.uuid))
-    if (missing.length) {
-      findings.push({
-        ok: false,
-        title: `Preset “${preset.name}” uses a speaker that was not found`,
-        hint: "Open the preset and select the speakers again. A speaker that was reset gets a new identity.",
-      })
+  for (const sc of state.scenarios) {
+    for (const st of playSteps(sc)) {
+      const missing = st.speakers.filter((m) => !topology.some((t) => t.uuid === m.uuid))
+      if (missing.length) {
+        findings.push({
+          ok: false,
+          title: `Scenario “${sc.name}” uses a speaker that was not found`,
+          hint: "Open the scenario and choose the speakers again. A speaker that was reset gets a new identity.",
+        })
+      }
     }
   }
 
@@ -207,8 +210,8 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
     line("Not requested.")
   } else {
     const media = state.library.find((m) => m.kind === "playlist") ?? state.library[0]
-    const preset = state.presets[0] ?? null
-    const target = visible.find((v) => v.uuid === preset?.members[0]?.uuid) ?? visible[0]
+    const firstStep = state.scenarios.flatMap((sc) => playSteps(sc))[0]
+    const target = visible.find((v) => v.uuid === firstStep?.speakers[0]?.uuid) ?? visible[0]
     if (!media) line("Skipped: the library is empty.")
     else if (!target) line("Skipped: no speaker available.")
     else {
@@ -216,7 +219,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
       line(`Test item: ${media.kind} “${media.name}” (${media.uri}) on ${coordinator.name}`)
       let worked = false
       try {
-        const candidates = await accountCandidates(coordinator, preset, media)
+        const candidates = await accountCandidates(coordinator, media)
         line(`Accounts to try, in order: ${candidates.map((c) => `sn ${c.sn}`).join(", ")}`)
         for (const acc of candidates) {
           const ok = await step(
@@ -253,12 +256,9 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
 
   // ---- app data
   section("App data")
-  line(`Library: ${state.library.length}, presets: ${state.presets.length}, scenarios: ${state.scenarios.length}`)
+  line(`Library: ${state.library.length}, scenarios: ${state.scenarios.length}`)
   line(`Settings: ${JSON.stringify({ ...state.settings, shortcutTemplateUrl: state.settings.shortcutTemplateUrl ? "(set)" : "" })}`)
   for (const m of state.library) line(`  library: ${m.kind} “${m.name}” ${m.uri}${m.account ? ` (account ${m.account})` : ""}`)
-  for (const p of state.presets) {
-    line(`  preset “${p.name}”${p.spotifyAccount ? ` (account ${p.spotifyAccount})` : ""}: ${p.members.map((m) => `${topology.find((t) => t.uuid === m.uuid)?.name ?? m.uuid} @ ${m.volume ?? "unchanged"}`).join(", ")}`)
-  }
   for (const sc of state.scenarios) {
     line(`  scenario “${sc.name}” (${sc.steps.length} step${sc.steps.length === 1 ? "" : "s"})`)
     for (const st of sc.steps) line(`    - ${describeStep(st)}`)

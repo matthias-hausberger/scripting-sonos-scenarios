@@ -119,7 +119,7 @@ export function SpotifyOnSonosScreen() {
         <Button title="Probe sn with a playlist (clears queue)" systemImage="testtube.2" action={probe} />
       </Section>
 
-      <Section header={<Text>{`Accounts (${s.settings.spotifyAccounts.length})`}</Text>} footer={<Text>Playing tries the first account and switches to the next if an item cannot be played. A preset can pick an account.</Text>}>
+      <Section header={<Text>{`Accounts (${s.settings.spotifyAccounts.length})`}</Text>} footer={<Text>Playing tries the first account and switches to the next if an item cannot be played.</Text>}>
         {s.settings.spotifyAccounts.map((a) => (
           <Text key={a.sn}>{a.label}</Text>
         ))}

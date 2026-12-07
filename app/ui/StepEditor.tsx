@@ -1,16 +1,17 @@
 import { Button, HStack, Image, List, Navigation, Picker, Section, Slider, Spacer, Text, Toggle, VStack, useState } from "scripting"
-import { describeStep } from "../lib/scenario"
+import { describeSpeakers, describeStep } from "../lib/scenario"
 import { useStore } from "../lib/store"
 import { GroupTarget, MediaRef, Step } from "../lib/types"
 import { Cover, KIND_LABEL, presentSheet } from "./common"
 import { pickMedia } from "./ScenariosTab"
+import { selectSpeakers } from "./SpeakerSelect"
 
 export const STEP_LABEL: Record<Step["type"], string> = {
   play: "Play something",
   join: "Add speaker to a group",
   leave: "Remove speaker from its group",
   volume: "Set or change volume",
-  pause: "Pause a group",
+  pause: "Pause speakers",
 }
 
 export const STEP_ICON: Record<Step["type"], string> = {
@@ -26,20 +27,28 @@ export function editStep(step: Step): Promise<Step | undefined> {
   return presentSheet<Step>(<StepEditor initial={step} />)
 }
 
-const encodeTarget = (t: GroupTarget) => (t.kind === "playing" ? "playing" : t.kind === "preset" ? `p:${t.presetId}` : `s:${t.uuid}`)
-const decodeTarget = (v: string): GroupTarget => (v.startsWith("p:") ? { kind: "preset", presetId: v.slice(2) } : v.startsWith("s:") ? { kind: "speaker", uuid: v.slice(2) } : { kind: "playing" })
+const encodeTarget = (t: GroupTarget) =>
+  t.kind === "playing" ? "playing" : t.kind === "allPlaying" ? "all" : t.kind === "group" ? `g:${t.uuid}` : `s:${t.uuid}`
+const decodeTarget = (v: string): GroupTarget =>
+  v === "all" ? { kind: "allPlaying" } : v.startsWith("g:") ? { kind: "group", uuid: v.slice(2) } : v.startsWith("s:") ? { kind: "speaker", uuid: v.slice(2) } : { kind: "playing" }
 
-function TargetPicker({ value, onChange }: { value: GroupTarget; onChange: (t: GroupTarget) => void }) {
+/** Picks a speaker or a group (a group is listed by the names of its speakers). */
+function TargetPicker({ value, onChange, allowAllPlaying = false }: { value: GroupTarget; onChange: (t: GroupTarget) => void; allowAllPlaying?: boolean }) {
   const s = useStore()
   const speakers = s.speakers.filter((x) => !x.invisible)
+  const groups = speakers
+    .filter((x) => (x.coordinator ?? x.uuid) === x.uuid)
+    .map((leader) => ({ leader, members: speakers.filter((m) => (m.coordinator ?? m.uuid) === leader.uuid) }))
+    .filter((g) => g.members.length > 1)
   return (
-    <Picker title="Group" pickerStyle="menu" value={encodeTarget(value)} onChanged={(v: string) => onChange(decodeTarget(v))}>
+    <Picker title="Speaker or group" pickerStyle="menu" value={encodeTarget(value)} onChanged={(v: string) => onChange(decodeTarget(v))}>
       <Text tag="playing">Whatever is playing now</Text>
-      {s.presets.map((p) => (
-        <Text key={p.id} tag={`p:${p.id}`}>{`Group of preset ${p.name}`}</Text>
+      {allowAllPlaying ? <Text tag="all">All speakers that are playing</Text> : null}
+      {groups.map((g) => (
+        <Text key={`g:${g.leader.uuid}`} tag={`g:${g.leader.uuid}`}>{g.members.map((m) => m.name).join(" + ")}</Text>
       ))}
       {speakers.map((sp) => (
-        <Text key={sp.uuid} tag={`s:${sp.uuid}`}>{`Group of ${sp.name}`}</Text>
+        <Text key={sp.uuid} tag={`s:${sp.uuid}`}>{sp.name}</Text>
       ))}
     </Picker>
   )
@@ -50,7 +59,7 @@ function SpeakerPicker({ title, value, onChange, allowAll = false }: { title: st
   const speakers = s.speakers.filter((x) => !x.invisible)
   return (
     <Picker title={title} pickerStyle="menu" value={value} onChanged={onChange}>
-      {allowAll ? <Text tag="all">All speakers in the group</Text> : null}
+      {allowAll ? <Text tag="all">All speakers of the group</Text> : null}
       {speakers.map((sp) => (
         <Text key={sp.uuid} tag={sp.uuid}>{sp.name}</Text>
       ))}
@@ -64,8 +73,8 @@ function StepEditor({ initial }: { initial: Step }) {
   const [step, setStep] = useState<Step>(initial)
 
   function save() {
-    if (step.type === "play" && (!step.media.uri || !s.presets.some((p) => p.id === step.presetId))) {
-      return void Dialog.alert({ title: "Incomplete", message: "Choose something to play and a preset." })
+    if (step.type === "play" && (!step.media.uri || step.speakers.length === 0)) {
+      return void Dialog.alert({ title: "Incomplete", message: "Choose something to play and at least one speaker." })
     }
     if ((step.type === "join" || step.type === "leave") && !step.speaker) {
       return void Dialog.alert({ title: "Incomplete", message: "Choose a speaker." })
@@ -96,13 +105,21 @@ function StepEditor({ initial }: { initial: Step }) {
           <Toggle title="Loop" value={!!st.loop} onChanged={(v: boolean) => setStep({ ...st, loop: v })} />
         </Section>
         <Section header={<Text>Where</Text>}>
-          <Picker title="Preset" pickerStyle="menu" value={st.presetId} onChanged={(v: string) => setStep({ ...st, presetId: v })}>
-            {s.presets.map((p) => (
-              <Text key={p.id} tag={p.id}>{p.name}</Text>
-            ))}
-          </Picker>
+          <Button
+            action={async () => {
+              const chosen = await selectSpeakers(st.speakers)
+              if (chosen) setStep({ ...st, speakers: chosen })
+            }}
+          >
+            <HStack>
+              <Text foregroundStyle="label">Speakers</Text>
+              <Spacer />
+              <Text foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="trailing">{describeSpeakers(st.speakers)}</Text>
+              <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
+            </HStack>
+          </Button>
         </Section>
-        <Section footer={<Text>Pauses every speaker that is not part of the preset and takes it out of the preset’s group.</Text>}>
+        <Section footer={<Text>Pauses every speaker that is not selected and takes it out of the group.</Text>}>
           <Toggle title="Pause other speakers" value={!!st.pauseOthers} onChanged={(v: boolean) => setStep({ ...st, pauseOthers: v })} />
         </Section>
       </>
@@ -111,7 +128,7 @@ function StepEditor({ initial }: { initial: Step }) {
     const st = step
     form = (
       <>
-        <Section footer={<Text>The speaker plays what the group plays. With “Whatever is playing now” the app looks at all speakers, no matter which app started the music.</Text>}>
+        <Section footer={<Text>The speaker plays what the speaker or group you choose plays. With “Whatever is playing now” the app looks at all speakers, no matter which app started the music.</Text>}>
           <SpeakerPicker title="Speaker" value={st.speaker} onChange={(v) => setStep({ ...st, speaker: v })} />
           <TargetPicker value={st.target} onChange={(t) => setStep({ ...st, target: t })} />
         </Section>
@@ -143,7 +160,7 @@ function StepEditor({ initial }: { initial: Step }) {
       <>
         <Section header={<Text>Who</Text>}>
           <SpeakerPicker title="Speaker" value={st.speaker} allowAll onChange={(v) => setStep({ ...st, speaker: v })} />
-          {st.speaker === "all" ? <TargetPicker value={st.target} onChange={(t) => setStep({ ...st, target: t })} /> : null}
+          {st.speaker === "all" ? <TargetPicker value={st.target} allowAllPlaying onChange={(t) => setStep({ ...st, target: t })} /> : null}
         </Section>
         <Section header={<Text>Volume</Text>} footer={<Text>{st.mode === "set" ? "Sets 0–100, the same scale as the Sonos app." : "Adds or subtracts this amount on every affected speaker, limited to 0–100."}</Text>}>
           <Picker
@@ -169,8 +186,8 @@ function StepEditor({ initial }: { initial: Step }) {
   } else {
     const st = step
     form = (
-      <Section>
-        <TargetPicker value={st.target} onChange={(t) => setStep({ ...st, target: t })} />
+      <Section footer={<Text>“All speakers that are playing” pauses every group that plays something, even when different songs play in different rooms. A group is paused as a whole.</Text>}>
+        <TargetPicker value={st.target} allowAllPlaying onChange={(t) => setStep({ ...st, target: t })} />
       </Section>
     )
   }

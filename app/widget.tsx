@@ -61,7 +61,7 @@ function Room({ np }: { np: NowPlaying }) {
 
 function ScenarioButton({ sc }: { sc: Scenario }) {
   return (
-    <Button intent={WidgetPlayScenarioIntent({ name: sc.name })} buttonStyle="plain">
+    <Button intent={WidgetPlayScenarioIntent({ id: sc.id })} buttonStyle="plain">
       <HStack spacing={8} padding={10} frame={{ maxWidth: "infinity", alignment: "leading" }} background={{ style: "secondarySystemFill", shape: { type: "rect", cornerRadius: 14 } }}>
         <Image systemName="play.circle.fill" foregroundStyle="systemGreen" font={20} />
         <Text font="subheadline" fontWeight="medium" lineLimit={1}>{sc.name}</Text>
@@ -99,7 +99,7 @@ async function run() {
   const scenarios = getState().scenarios
   const param = Widget.parameter.trim()
   const wantScenarios = param.toLowerCase() === "scenarios"
-  const single = scenarios.find((sc) => sc.name.toLowerCase() === param.toLowerCase())
+  const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
   const np = wantScenarios || single ? null : await loadNowPlaying()
   const reload = { policy: "after" as const, date: new Date(Date.now() + 2 * 60 * 1000) }
 

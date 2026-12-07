@@ -1,7 +1,7 @@
 import { useEffect, useState } from "scripting"
 import { setVerbose } from "./log"
-import { mediaUrisOf, normalizeScenario, presetIdsOf } from "./steps"
-import { MediaRef, Preset, Scenario, Settings, SonosFavorite, SonosSpeaker } from "./types"
+import { mediaUrisOf } from "./steps"
+import { MediaRef, Scenario, Settings, SonosFavorite, SonosSpeaker } from "./types"
 
 export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
 
@@ -12,6 +12,7 @@ export function defaultSettings(): Settings {
     spotifyRedirectUri: DEFAULT_REDIRECT_URI,
     sonosManualIps: [],
     spotifyOnSonos: null,
+    quickSpeakers: [],
     spotifyAccounts: [],
     spotifyConnectFallback: false,
     shortcutTemplateUrl: "",
@@ -21,7 +22,6 @@ export function defaultSettings(): Settings {
 
 export interface State {
   settings: Settings
-  presets: Preset[]
   scenarios: Scenario[]
   /** Saved Spotify playlists, albums and songs. */
   library: MediaRef[]
@@ -36,8 +36,7 @@ export interface State {
 
 const K = {
   settings: "v2.settings",
-  presets: "v2.presets",
-  scenarios: "v2.scenarios",
+  scenarios: "v3.scenarios",
   library: "v2.library",
   speakers: "v2.speakers",
   speakersScannedAt: "v2.speakersScannedAt",
@@ -48,7 +47,6 @@ const K = {
 function emptyState(): State {
   return {
     settings: defaultSettings(),
-    presets: [],
     scenarios: [],
     library: [],
     speakers: [],
@@ -71,10 +69,8 @@ export function init(spotifyConnected: boolean) {
   const stored = Storage.get<Partial<Settings>>(K.settings)
   state = {
     settings: { ...defaultSettings(), ...(stored ?? {}) },
-    presets: Storage.get<Preset[]>(K.presets) ?? [],
     // Fields added later get defaults, so older saved scenarios keep working.
-    // Older scenarios (one item on one preset) become a scenario with a single play step.
-    scenarios: (Storage.get<any[]>(K.scenarios) ?? []).map(normalizeScenario),
+    scenarios: Storage.get<Scenario[]>(K.scenarios) ?? [],
     library: Storage.get<MediaRef[]>(K.library) ?? [],
     speakers: Storage.get<SonosSpeaker[]>(K.speakers) ?? [],
     speakersScannedAt: Storage.get<number>(K.speakersScannedAt),
@@ -83,24 +79,9 @@ export function init(spotifyConnected: boolean) {
     spotifyConnected,
   }
   setVerbose(state.settings.debug)
-  backfillStamps()
-  if ((Storage.get<any[]>(K.scenarios) ?? []).some((sc) => !Array.isArray(sc.steps))) Storage.set(K.scenarios, state.scenarios)
 }
 
-/** Items saved before sharing existed get a timestamp once, so they can be compared when imported elsewhere. */
-function backfillStamps() {
-  const now = Date.now()
-  if (state.presets.some((p) => p.updatedAt == null)) {
-    state = { ...state, presets: state.presets.map((p) => ({ ...p, updatedAt: p.updatedAt ?? now })) }
-    Storage.set(K.presets, state.presets)
-  }
-  if (state.scenarios.some((sc) => sc.updatedAt == null)) {
-    state = { ...state, scenarios: state.scenarios.map((sc) => ({ ...sc, updatedAt: sc.updatedAt ?? now })) }
-    Storage.set(K.scenarios, state.scenarios)
-  }
-}
-
-/** Deletes everything this script stored (settings, library, presets, scenarios, speakers). Spotify tokens are cleared by the caller. */
+/** Deletes everything this script stored (settings, library, scenarios, speakers). Spotify tokens are cleared by the caller. */
 export function resetAll() {
   Storage.clear()
   state = emptyState()
@@ -163,22 +144,6 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]
 }
 
-/** Saves a preset. `stamp: false` keeps the given `updatedAt` (used when importing shared items). */
-export function savePreset(preset: Preset, stamp = true) {
-  const next = { ...preset, updatedAt: stamp ? Date.now() : preset.updatedAt ?? Date.now() }
-  state = { ...state, presets: upsert(state.presets, next) }
-  persist(K.presets, state.presets)
-  emit()
-}
-
-/** Deletes a preset together with the scenarios that use it. */
-export function deletePreset(id: string) {
-  state = { ...state, presets: state.presets.filter((p) => p.id !== id), scenarios: state.scenarios.filter((sc) => !presetIdsOf(sc).includes(id)) }
-  persist(K.presets, state.presets)
-  persist(K.scenarios, state.scenarios)
-  emit()
-}
-
 export function saveScenario(scenario: Scenario, stamp = true) {
   const next = { ...scenario, updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
   state = { ...state, scenarios: upsert(state.scenarios, next) }
@@ -207,14 +172,9 @@ export function removeMedia(uri: string) {
   emit()
 }
 
-/** Finds a scenario by id or (case-insensitive) name, for Shortcuts. */
-export function findScenario(key: string): Scenario | undefined {
-  const k = key.trim().toLowerCase()
-  return state.scenarios.find((sc) => sc.id === key.trim()) ?? state.scenarios.find((sc) => sc.name.trim().toLowerCase() === k)
-}
-
-export function findPreset(id: string): Preset | undefined {
-  return state.presets.find((p) => p.id === id)
+/** Finds a scenario by its id. */
+export function findScenario(id: string): Scenario | undefined {
+  return state.scenarios.find((sc) => sc.id === id.trim())
 }
 
 export function speakerName(uuid: string): string {

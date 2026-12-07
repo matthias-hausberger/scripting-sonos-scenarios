@@ -39,7 +39,7 @@ Deployment to other phones comes later. For now the script is loaded from this r
 1. **Mac:** `pnpm install` once, then start the dev server: in Paseo, start the workspace script **dev**, or run `pnpm dev`. It mirrors `app/` into `.scripting-dev/` (git-ignored), keeps it in sync on every save, and prints the server addresses and a QR code.
 2. **iPhone:** open Scripting and connect to the dev server. Pick the Mac from the list (Bonjour), or scan the QR code / enter an address from the `pnpm dev` output. Bonjour does not cross VPNs such as Tailscale; enter the address manually in that case.
 3. **Mac, first time only:** `pnpm phone:create` creates the script “Sonos Spotify” on the phone from this repo (no AirDrop needed). Do not create an empty script with that name in the app yourself: sync works both ways, and an empty app-side copy can overwrite files.
-4. **iPhone:** run **Sonos Spotify**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), create a **preset** (speakers with a volume of 0–100 each) and a **scenario** (a preset plus something to play). Settings → *Help* explains sharing from Spotify and Shortcuts/NFC. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Spotify on Sonos* shows and overrides them.
+4. **iPhone:** run **Sonos Spotify**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), create a **scenario** (steps such as “play this on these speakers”). Settings → *Help and diagnostics* → *Help* explains sharing from Spotify and Shortcuts/NFC. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Help and diagnostics* → *Spotify on Sonos* shows and overrides them.
 5. **Iterate:** edit files in `app/` and they sync to the phone automatically. `pnpm phone:run` runs the script and streams its logs to the terminal, `pnpm phone:status` shows the connection, and `pnpm phone:attach` re-selects the script as the debug script after reconnecting. `pnpm typecheck` uses the declarations the App writes into the workspace; they are copied to `dts/` once the phone has connected.
 
 If the phone reconnects with an older copy and overwrites the workspace, run `pnpm sync` (or save any file). The port defaults to 4400; set `SCRIPTING_PORT` to change it.
@@ -51,27 +51,26 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 ## Concepts
 
 - **Library:** saved Spotify playlists, albums and songs (Home tab).
-- **Preset:** where to play: speakers, the group leader and a volume (0–100) per speaker. With several Spotify accounts linked in Sonos, a preset can pick which one to try first; by default the first account is used and, if it cannot play an item (e.g. a private playlist), the next account is tried automatically. The account that worked is remembered per item.
 - **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
-  - *Play*: an item from the library on a preset, with shuffle, loop and “pause other speakers”.
+  - *Play*: an item from the library on chosen speakers (first = leader) with a volume per speaker or “keep”, plus shuffle, loop and “pause other speakers”.
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
   - *Set or change volume*: set 0–100 or change by ±N, for one speaker or all speakers of a group.
-  - *Pause a group*.
+  - *Pause speakers*: whatever is playing, a speaker or group, or **all speakers that are playing** (every playing group, even with different songs).
 
-  A step’s **group** is “whatever is playing now”, the group of a preset, or the group of a speaker. “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used. Scenarios saved before steps existed are converted to a single play step automatically.
+  A step’s **speaker or group** is “whatever is playing now”, “all speakers that are playing” (pause and volume only), a group (listed by its speakers’ names) or a single speaker (its current group). “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app; if several groups play, the first one found is used.
 
-The Now Playing bar above the tab bar controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Now playing) shows the same buttons on the Lock Screen and Dynamic Island.
+The **Now playing** block at the bottom of the Home tab controls the playing group: play/pause, next, and volume ±5 per speaker. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
 
 ## Shortcuts and NFC
 
 In the app: open a scenario → *Create shortcut* (copies the shortcut info and opens Shortcuts) or *Copy shortcut info*. In the shortcut use **Scripting › Run Intent Script**, script *Sonos Spotify*, and paste the info into **Texts** (the “Parameter” slot expects a file; use a Text action and pass its result if you prefer). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
 
-- the scenario name as text, e.g. `Kinderzimmer Einschlafen`, or
-- JSON: `{"action":"play","scenario":"Kinderzimmer Einschlafen"}` (`"shuffle"` and `"loop"` (true/false) override the scenario)
-- Commands without a scenario (names are speaker or preset names, `to` / `target` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","speaker":"all","change":-10}`, `{"action":"volume","speaker":"Kitchen","set":30}`.
-- `list` returns all scenario names (one per line). In a Shortcut: *Run Intent Script* with `list` → *Split Text* by new lines → *Choose from List* → *Run Intent Script* with the chosen item.
-- `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
+- JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
+- `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
+- Commands without a scenario (names are speaker names, `to` / `target` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","speaker":"all","change":-10}`, `{"action":"volume","speaker":"Kitchen","set":30}`.
+- `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
+- `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 5. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
 
 The script returns a text result (`Error: …` on failure). If the run in the Shortcuts extension cannot reach the speakers (Local Network permission), use **Run Intent in App** instead. An optional iCloud link of a Shortcut template can be stored in Settings; scenarios then offer *Install Shortcut template*.
 
@@ -80,16 +79,16 @@ The script returns a text result (`Error: …` on failure). If the run in the Sh
 Both show **where music plays** and give you **previous, play/pause, next and volume buttons**. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
 
 - **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. It reads the last state the app saw if Sonos does not answer within 4 s; iOS decides when widgets refresh.
-- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Show Live Activity when playing*) and is refreshed after each button press.
-- **In the app**, the Now Playing bar polls Sonos every 5 s while it is open and shows song, cover and per-speaker volume.
+- **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Live Activity* → *Show when music starts*) and is refreshed after each button press.
+- **In the app**, the Now playing block on Home polls Sonos every 5 s while it is open and shows song, cover and per-speaker volume.
 
 ## Sharing between devices
 
-Presets, scenarios and library items have globally unique ids (UUIDs) and scenarios and presets carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Spotify?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario, its preset and its library item. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
+Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Spotify?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
 
 ## Reporting a problem
 
-Settings → *Report a problem* (also under Debug) scans the network, the Sonos speakers, the Spotify accounts linked in Sonos, the Spotify login and the app data, optionally runs a short playback test, and writes one text file. The file starts with a summary in plain language (what is wrong and what to try) followed by every check and the log, with tokens removed. The share sheet opens right away, so a user can send the file without understanding it.
+Settings → *Help and diagnostics* → *Report a problem* scans the network, the Sonos speakers, the Spotify accounts linked in Sonos, the Spotify login and the app data, optionally runs a short playback test, and writes one text file. The file starts with a summary in plain language (what is wrong and what to try) followed by every check and the log, with tokens removed. The share sheet opens right away, so a user can send the file without understanding it.
 
 ## Debug mode
 
@@ -103,7 +102,7 @@ Settings → *Report a problem* (also under Debug) scans the network, the Sonos 
 
 ## Privacy
 
-- The Spotify Client ID and tokens are stored in the iOS Keychain. Settings, library, presets, scenarios and the log are stored in Scripting's script storage.
+- The Spotify Client ID and tokens are stored in the iOS Keychain. Settings, library, scenarios and the log are stored in Scripting's script storage.
 - Network access: Sonos speakers on the local network, `accounts.spotify.com` and `api.spotify.com`. No other servers.
 
 ## Development
@@ -118,7 +117,7 @@ app/                    the Scripting script (what gets packaged and synced)
   lib/spotify.ts        links, oEmbed, optional PKCE login and Web API
   lib/play.ts           playback, now playing, volume and Shortcut commands
   lib/log.ts            debug log
-  ui/                   screens (Home with Presets and Scenarios tabs, Now Playing, Settings, Guide, speakers, debug)
+  ui/                   screens (Home and Scenarios tabs, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
 scripts/dev.mjs         pnpm dev: mirror app/ and run scripting-cli start
 scripts/cli.mjs         pnpm cli <args>: scripting-cli inside the dev workspace
 scripts/package.sh      pnpm package: build dist/Sonos Spotify.scripting

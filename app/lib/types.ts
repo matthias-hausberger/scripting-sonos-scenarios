@@ -62,37 +62,32 @@ export interface MediaRef {
   account?: string
 }
 
-export interface PresetMember {
+/** A speaker with the volume to set when playing. */
+export interface SpeakerVolume {
   uuid: string
   /** 0–100, null leaves the speaker's volume untouched. */
   volume: number | null
 }
 
-/** Where to play: speakers (the first becomes the group coordinator) and their volumes. */
-export interface Preset {
-  /** Globally unique, stays the same when the preset is shared. */
-  id: string
-  /** Milliseconds; the newer version wins when something is imported again. */
-  updatedAt?: number
-  name: string
-  members: PresetMember[]
-  /** `sn` of the Spotify account to try first; unset means automatic (the first account, then the others). */
-  spotifyAccount?: string
-}
-
 /** Which group a step acts on. `playing` is found by scanning the speakers, whoever started the music. */
 export type GroupTarget =
+  /** The first group that is playing right now. */
   | { kind: "playing" }
-  | { kind: "preset"; presetId: string }
+  /** Every group that is playing right now. */
+  | { kind: "allPlaying" }
+  /** One speaker, or the group it is in when the step runs. */
   | { kind: "speaker"; uuid: string }
+  /** A group the user picked (`uuid` is its leader); resolved to the current group when the step runs. */
+  | { kind: "group"; uuid: string }
 
 export interface PlayStep {
   type: "play"
-  presetId: string
+  /** The speakers to play on, the first one leads the group. */
+  speakers: SpeakerVolume[]
   media: MediaRef
   shuffle: boolean
   loop: boolean
-  /** Pause all speakers that are not part of the preset and take them out of its group. */
+  /** Pause all speakers that are not selected and take them out of the group. */
   pauseOthers: boolean
 }
 
@@ -122,6 +117,8 @@ export interface Settings {
   spotifyRedirectUri: string
   sonosManualIps: string[]
   spotifyOnSonos: SpotifyOnSonos | null
+  /** Speakers and volumes chosen last; the default for new play steps and quick play. */
+  quickSpeakers: SpeakerVolume[]
   /** Spotify accounts found in the Sonos household (refreshed when playing). */
   spotifyAccounts: SpotifyAccountInfo[]
   /** Optional: fall back to Spotify Connect (needs Spotify login) when the local Sonos route fails. */

@@ -8,7 +8,7 @@ const STATUS: Record<PlanStatus, { label: string; color: ShapeStyle }> = {
   same: { label: "Already there", color: "secondaryLabel" },
   older: { label: "You have a newer version", color: "secondaryLabel" },
 }
-const KIND_ICON = { scenario: "play.square.stack", preset: "hifispeaker.2", media: "music.note" } as const
+const KIND_ICON = { scenario: "play.square.stack", media: "music.note" } as const
 
 /** Shows what an import would change and applies it on confirmation. Resolves with the number of saved items. */
 export function presentImport(bundle: Bundle): Promise<number | undefined> {

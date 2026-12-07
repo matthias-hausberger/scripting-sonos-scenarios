@@ -3,16 +3,16 @@ import { afterPlay } from "../lib/liveactivityStart"
 import { playScenario } from "../lib/play"
 import { coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
 import { bundleForScenario, saveBundleFile, shareLink } from "../lib/share"
-import { deleteScenario, findPreset, getState, newId, saveScenario, useStore } from "../lib/store"
+import { deleteScenario, getState, newId, saveScenario, useStore } from "../lib/store"
 import { MediaRef, Scenario, Step } from "../lib/types"
 import { addMedia } from "./AddMedia"
 import { BusyRow, Cover, KIND_LABEL, Prompt, copy, presentSheet, useBusy, useToast } from "./common"
-import { MiniPlayer } from "./NowPlaying"
-import { editPreset, newPresetTemplate } from "./PresetsTab"
+import { openSettings } from "./Settings"
 import { STEP_ICON, STEP_LABEL, editStep } from "./StepEditor"
 
+/** What a Shortcut passes in. Only the id, so renaming the scenario does not break the shortcut. */
 export function shortcutInfo(sc: Scenario): string {
-  return JSON.stringify({ action: "play", scenario: sc.name })
+  return JSON.stringify({ action: "play", id: sc.id })
 }
 
 export function editScenario(scenario: Scenario, isNew: boolean): Promise<Scenario | undefined> {
@@ -23,24 +23,12 @@ export function openScenario(scenario: Scenario): Promise<void> {
   return presentSheet<void>(<ScenarioSheet id={scenario.id} />) as Promise<void>
 }
 
-/** Starts a new scenario that plays `media`; asks for a preset first when none exists. */
-export async function newScenario(media?: MediaRef): Promise<Scenario | undefined> {
-  if (getState().presets.length === 0) {
-    const created = await editPreset(newPresetTemplate(), true)
-    if (!created) return undefined
-  }
-  const first = getState().presets[0]
-  const chosen = media ?? (await pickMedia())
-  if (!chosen) return undefined
-  return editScenario(
-    { id: newId("sc"), name: chosen.name, steps: [{ type: "play", presetId: first.id, media: chosen, shuffle: false, loop: false, pauseOthers: false }] },
-    true,
-  )
-}
-
-/** Starts an empty scenario for steps that change groups and volumes without starting music. */
-export function newAdjustScenario(): Promise<Scenario | undefined> {
-  return editScenario({ id: newId("sc"), name: "", steps: [] }, true)
+/** Opens the editor for a new scenario. With `media` it starts with a play step for it. */
+export function newScenario(media?: MediaRef): Promise<Scenario | undefined> {
+  const steps: Step[] = media
+    ? [{ type: "play", speakers: getState().settings.quickSpeakers, media, shuffle: false, loop: false, pauseOthers: false }]
+    : []
+  return editScenario({ id: newId("sc"), name: media?.name ?? "", steps }, true)
 }
 
 export function pickMedia(): Promise<MediaRef | undefined> {
@@ -52,40 +40,27 @@ export function ScenariosTab() {
   const { toast, show } = useToast()
   const { busy, run } = useBusy()
 
-  async function createPlay() {
-    if (s.library.length === 0) {
-      const added = await addMedia()
-      if (!added) return
-      await newScenario(added)
-      return
-    }
-    await newScenario()
-  }
-
-  const newMenu = (
-    <Menu title="New scenario" systemImage="plus">
-      <Button title="Play something…" systemImage="play.circle" action={createPlay} />
-      <Button title="Change groups or volume…" systemImage="slider.horizontal.3" action={() => newAdjustScenario()} />
-    </Menu>
-  )
-
   return (
     <List
       navigationTitle="Scenarios"
       navigationBarTitleDisplayMode="large"
-      safeAreaInset={{ bottom: { content: <MiniPlayer /> } }}
       toast={toast}
-      toolbar={{ topBarTrailing: newMenu }}
+      toolbar={{
+        topBarLeading: <Button title="Close" systemImage="xmark" action={() => Script.exit()} />,
+        topBarTrailing: [
+          <Button title="New scenario" systemImage="plus" action={() => newScenario()} />,
+          <Button title="Settings" systemImage="gearshape" action={() => openSettings()} />,
+        ],
+      }}
     >
       <BusyRow text={busy} />
       {s.scenarios.length === 0 ? (
-        <Section footer={<Text>A scenario is a list of steps: play a playlist, album or song on a preset, add or remove a speaker, change the volume. Shortcuts start scenarios by name.</Text>}>
+        <Section footer={<Text>A scenario is a list of steps: play a playlist, album or song on chosen speakers, add or remove a speaker, change the volume. Shortcuts start scenarios by name.</Text>}>
           <Prompt
             icon="play.square.stack.fill"
             title="Create your first scenario"
-            text="Combine something to play with the speakers it should play on, or save a change like “add the terrace to what is playing”."
-            primary={{ title: "Play something…", action: createPlay }}
-            secondary={{ title: "Change groups or volume…", action: () => newAdjustScenario() }}
+            text="Play something on chosen speakers, or save a change like “add the terrace to what is playing”."
+            primary={{ title: "New scenario", action: () => newScenario() }}
           />
         </Section>
       ) : (
@@ -169,7 +144,7 @@ function ScenarioSheet({ id }: { id: string }) {
           </HStack>
         ))}
       </Section>
-      <Section header={<Text>Shortcuts</Text>} footer={<Text>The shortcut starts this scenario by name.</Text>}>
+      <Section header={<Text>Shortcuts</Text>} footer={<Text>The shortcut starts this scenario by its id, so renaming the scenario does not break it.</Text>}>
         {s.settings.shortcutTemplateUrl ? (
           <Button title="Install Shortcut template" systemImage="square.and.arrow.down" action={() => Safari.openURL(s.settings.shortcutTemplateUrl)} />
         ) : null}
@@ -181,7 +156,6 @@ function ScenarioSheet({ id }: { id: string }) {
           action={async () => ShareSheet.present([await saveBundleFile(bundleForScenario(sc), sc.name)])}
         />
         <Button title="Copy shortcut info" systemImage="doc.on.doc" action={async () => { await copy(shortcutInfo(sc)); show("Copied") }} />
-        <Button title="Copy name only" systemImage="textformat" action={async () => { await copy(sc.name); show("Copied") }} />
       </Section>
       <Section>
         <Button
@@ -208,15 +182,11 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
   const setSteps = (steps: Step[]) => setSc({ ...sc, steps })
 
   async function addStep(type: Step["type"]) {
-    if (type === "play" && s.presets.length === 0) {
-      const created = await editPreset(newPresetTemplate(), true)
-      if (!created) return
-    }
     let step = newStep(type)
     if (step.type === "play") {
       const media = await pickMedia()
       if (!media) return
-      step = { ...step, media, presetId: getState().presets[0]?.id ?? "" }
+      step = { ...step, media }
     }
     const edited = await editStep(step)
     if (edited) setSteps([...sc.steps, edited])
@@ -242,7 +212,7 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
     if (clash) return void Dialog.alert({ title: "Name already used", message: `Another scenario is called “${clash.name}”.` })
     if (sc.steps.length === 0) return void Dialog.alert({ title: "No steps", message: "Add at least one step." })
     for (const st of sc.steps) {
-      if (st.type === "play" && !findPreset(st.presetId)) return void Dialog.alert({ title: "Choose a preset", message: "A play step needs a preset." })
+      if (st.type === "play" && st.speakers.length === 0) return void Dialog.alert({ title: "Choose speakers", message: "A play step needs at least one speaker." })
     }
     saveScenario({ ...sc, name })
     dismiss(sc)
@@ -257,7 +227,7 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
         confirmationAction: <Button title="Save" action={save} />,
       }}
     >
-      <Section header={<Text>Name</Text>} footer={<Text>Shortcuts refer to the scenario by this name.</Text>}>
+      <Section header={<Text>Name</Text>}>
         <TextField title="Name" value={sc.name} onChanged={(v: string) => setSc({ ...sc, name: v })} prompt="e.g. Terrace on" />
       </Section>
 

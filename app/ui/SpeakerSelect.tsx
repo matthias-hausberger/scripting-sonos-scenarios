@@ -1,0 +1,96 @@
+import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, Toggle, VStack, useState } from "scripting"
+import { speakerName, updateSettings, useStore } from "../lib/store"
+import { SpeakerVolume } from "../lib/types"
+import { presentSheet } from "./common"
+
+/**
+ * Lets the user choose speakers and, per speaker, a volume (0–100) or “keep”. The first selected speaker leads
+ * the group. Resolves with the selection (also remembered as the default for new play steps), or undefined.
+ */
+export function selectSpeakers(initial: SpeakerVolume[]): Promise<SpeakerVolume[] | undefined> {
+  return presentSheet<SpeakerVolume[]>(<SpeakerSelect initial={initial} />)
+}
+
+function SpeakerSelect({ initial }: { initial: SpeakerVolume[] }) {
+  const s = useStore()
+  const dismiss = Navigation.useDismiss()
+  const [members, setMembers] = useState<SpeakerVolume[]>(initial)
+  const speakers = s.speakers.filter((x) => !x.invisible)
+  const indexOf = (uuid: string) => members.findIndex((m) => m.uuid === uuid)
+
+  function toggle(uuid: string) {
+    setMembers(indexOf(uuid) >= 0 ? members.filter((m) => m.uuid !== uuid) : [...members, { uuid, volume: null }])
+  }
+
+  function setVolume(uuid: string, volume: number | null) {
+    setMembers(members.map((m) => (m.uuid === uuid ? { ...m, volume } : m)))
+  }
+
+  function makeLeader(uuid: string) {
+    const m = members.find((x) => x.uuid === uuid)
+    if (m) setMembers([m, ...members.filter((x) => x.uuid !== uuid)])
+  }
+
+  function done() {
+    if (members.length === 0) return void Dialog.alert({ title: "No speakers selected", message: "Select at least one speaker." })
+    updateSettings({ quickSpeakers: members })
+    dismiss(members)
+  }
+
+  return (
+    <List
+      navigationTitle="Speakers"
+      navigationBarTitleDisplayMode="inline"
+      toolbar={{
+        cancellationAction: <Button title="Cancel" action={() => dismiss()} />,
+        confirmationAction: <Button title="Done" action={done} />,
+      }}
+    >
+      <Section
+        header={<Text>Speakers</Text>}
+        footer={<Text>The first selected speaker leads the group. Long-press a selected speaker to make it the leader.</Text>}
+      >
+        {speakers.length === 0 ? <Text foregroundStyle="secondaryLabel">No speakers found yet. Scan for them in Settings → Speakers.</Text> : null}
+        {speakers.map((sp) => {
+          const i = indexOf(sp.uuid)
+          return (
+            <Button
+              key={sp.uuid}
+              action={() => toggle(sp.uuid)}
+              contextMenu={i >= 0 ? { menuItems: <Button title="Make leader" systemImage="star" action={() => makeLeader(sp.uuid)} /> } : undefined}
+            >
+              <HStack>
+                <Image systemName={i >= 0 ? "checkmark.circle.fill" : "circle"} foregroundStyle={i >= 0 ? "systemGreen" : "tertiaryLabel"} />
+                <Text foregroundStyle="label">{sp.name}</Text>
+                <Spacer />
+                {i === 0 && members.length > 1 ? <Text font="caption" foregroundStyle="secondaryLabel">Leader</Text> : null}
+              </HStack>
+            </Button>
+          )
+        })}
+      </Section>
+
+      {members.length ? (
+        <Section header={<Text>Volume</Text>} footer={<Text>“Keep volume” leaves the speaker as it is. Otherwise 0–100, the same scale as the Sonos app.</Text>}>
+          {members.map((m) => (
+            <VStack key={m.uuid} alignment="leading" spacing={4}>
+              <HStack>
+                <Text>{speakerName(m.uuid)}</Text>
+                <Spacer />
+                <Text foregroundStyle="secondaryLabel">{m.volume === null ? "Keep" : String(m.volume)}</Text>
+              </HStack>
+              <Toggle title="Keep volume" value={m.volume === null} onChanged={(v: boolean) => setVolume(m.uuid, v ? null : 20)} />
+              {m.volume === null ? null : (
+                <HStack spacing={12}>
+                  <Image systemName="speaker.fill" foregroundStyle="secondaryLabel" />
+                  <Slider min={0} max={100} step={1} value={m.volume} onChanged={(v: number) => setVolume(m.uuid, Math.round(v))} />
+                  <Image systemName="speaker.wave.3.fill" foregroundStyle="secondaryLabel" />
+                </HStack>
+              )}
+            </VStack>
+          ))}
+        </Section>
+      ) : null}
+    </List>
+  )
+}

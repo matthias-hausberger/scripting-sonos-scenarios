@@ -51,7 +51,7 @@ function Guide() {
           lines={[
             "Long-press the Home Screen → + → Scripting → pick a size → Add.",
             `Long-press the widget → Edit Widget → Script: “${Script.name}”.`,
-            "Parameter: leave empty for the playback buttons (scenario buttons when nothing plays). Type “scenarios” to always show scenario buttons, or a scenario name for a single button.",
+            "Parameter: leave empty for the playback buttons (scenario buttons when nothing plays). Type “scenarios” to always show scenario buttons, or a scenario id or name for a single button.",
           ]}
         />
       </Section>
@@ -59,10 +59,10 @@ function Guide() {
       <Section header={<Text>Share scenarios with other phones</Text>} footer={<Text>Everything keeps its id. Importing a newer version later updates it; items you changed more recently stay.</Text>}>
         <Steps
           lines={[
-            "Open a scenario → Share scenario (AirDrop, Messages). The link contains the scenario, its preset and the item.",
+            "Open a scenario → Share scenario (AirDrop, Messages). The link contains the scenario and its items.",
             "On the other phone open the link (it asks to open Scripting) and tap Import.",
             "Or use Share as file and, on the other phone, share the file to Scripting. Turn on Files in the script’s Intent settings once.",
-            "Settings → Share my setup sends everything at once.",
+            "Settings → Share and import → Share my setup sends everything at once.",
           ]}
         />
       </Section>

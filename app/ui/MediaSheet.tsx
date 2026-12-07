@@ -1,15 +1,16 @@
 import { Button, HStack, Image, List, Navigation, Section, Spacer, Text, Toggle, VStack, useState } from "scripting"
-import { playOnPreset } from "../lib/play"
+import { describeSpeakers } from "../lib/scenario"
+import { playOnSpeakers } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
 import { mediaUrisOf } from "../lib/steps"
 import { removeMedia, useStore } from "../lib/store"
 import { MediaRef } from "../lib/types"
 import { BusyRow, Cover, KIND_LABEL, presentSheet, useBusy, useToast } from "./common"
-import { editPreset, newPresetTemplate } from "./PresetsTab"
+import { selectSpeakers } from "./SpeakerSelect"
 import { newScenario, openScenario } from "./ScenariosTab"
 
-/** Detail sheet of a library item: play it on a preset, or build a scenario around it. */
+/** Detail sheet of a library item: play it on chosen speakers, or build a scenario around it. */
 export function openMedia(media: MediaRef): Promise<void> {
   return presentSheet<void>(<MediaSheet uri={media.uri} />) as Promise<void>
 }
@@ -19,6 +20,7 @@ function MediaSheet({ uri }: { uri: string }) {
   const dismiss = Navigation.useDismiss()
   const { busy, run } = useBusy()
   const { toast, show } = useToast()
+  const [speakers, setSpeakers] = useState(s.settings.quickSpeakers)
   const [shuffle, setShuffle] = useState(false)
   const [loop, setLoop] = useState(false)
   const media = s.library.find((m) => m.uri === uri)
@@ -46,29 +48,40 @@ function MediaSheet({ uri }: { uri: string }) {
         <Toggle title="Loop" value={loop} onChanged={setLoop} />
       </Section>
 
-      <Section header={<Text>Play on</Text>} footer={<Text>A preset defines the speakers and their volumes.</Text>}>
-        {s.presets.length === 0 ? <Text foregroundStyle="secondaryLabel">No presets yet. Create one to play this.</Text> : null}
-        {s.presets.map((p) => (
-          <Button
-            key={p.id}
-            action={() =>
-              run(`Play on ${p.name}`, async (status) => {
-                show(await playOnPreset(p, media, { shuffle, loop, onStatus: status }))
-                afterPlay()
-              })
+      <Section header={<Text>Play</Text>} footer={<Text>The first selected speaker leads the group. “Keep” leaves a speaker’s volume as it is.</Text>}>
+        <Button
+          action={async () => {
+            const chosen = await selectSpeakers(speakers)
+            if (chosen) setSpeakers(chosen)
+          }}
+        >
+          <HStack>
+            <Text foregroundStyle="label">Speakers</Text>
+            <Spacer />
+            <Text foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="trailing">{describeSpeakers(speakers)}</Text>
+            <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
+          </HStack>
+        </Button>
+        <Button
+          title="Play"
+          systemImage="play.circle.fill"
+          action={async () => {
+            let chosen = speakers
+            if (chosen.length === 0) {
+              const picked = await selectSpeakers(chosen)
+              if (!picked) return
+              chosen = picked
+              setSpeakers(picked)
             }
-          >
-            <HStack>
-              <Image systemName="play.circle.fill" foregroundStyle="systemGreen" />
-              <Text foregroundStyle="label">{p.name}</Text>
-              <Spacer />
-            </HStack>
-          </Button>
-        ))}
-        <Button title="New preset" systemImage="plus" action={() => editPreset(newPresetTemplate(), true)} />
+            await run("Play", async (status) => {
+              show(await playOnSpeakers(chosen, media, { shuffle, loop, onStatus: status }))
+              afterPlay()
+            })
+          }}
+        />
       </Section>
 
-      <Section header={<Text>Scenarios</Text>} footer={<Text>A scenario saves this item together with a preset, so a Shortcut can start it.</Text>}>
+      <Section header={<Text>Scenarios</Text>} footer={<Text>A scenario saves this item together with its speakers, so a Shortcut can start it.</Text>}>
         {scenarios.map((sc) => (
           <Button key={sc.id} action={() => openScenario(sc)}>
             <HStack>

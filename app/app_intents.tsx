@@ -91,5 +91,5 @@ export const WidgetVolumeDownIntent = AppIntentManager.register({
 export const WidgetPlayScenarioIntent = AppIntentManager.register({
   name: "SonosWidgetPlayScenarioIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ name }: { name: string }) => widgetCommand({ action: "play", scenario: name }),
+  perform: async ({ id }: { id: string }) => widgetCommand({ action: "play", id }),
 })
