@@ -96,6 +96,18 @@ export function ScenariosTab() {
           ))}
         </Section>
       )}
+      {s.scenarios.length > 0 ? (
+        <Section>
+          <Button action={() => newScenario()} buttonStyle="plain">
+            <HStack frame={{ maxWidth: "infinity" }} padding={{ vertical: 14 }}>
+              <Spacer />
+              <Image systemName="plus.circle.fill" font={28} foregroundStyle="systemGreen" />
+              <Text font="headline" foregroundStyle="systemGreen">New scenario</Text>
+              <Spacer />
+            </HStack>
+          </Button>
+        </Section>
+      ) : null}
     </List>
   )
 }

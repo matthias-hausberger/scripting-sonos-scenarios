@@ -1,4 +1,4 @@
-import { Button, HStack, Image, Navigation, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
+import { Button, Device, HStack, Image, LazyVGrid, Navigation, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
 import { loadCover } from "../lib/cover"
 import { MediaKind, MediaRef } from "../lib/types"
@@ -97,8 +97,11 @@ export function Cover({ url, file, size = 44, radius = 8, icon = "music.note" }:
   )
 }
 
-/** Large tappable card for horizontal rows (Sonos home style). */
-export function MediaCard({ media, title, subtitle, onTap, size = 150, icon }: { media?: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number; icon?: string }) {
+/** Cover edge length for the two-column grid on Home (20 pt margins, 14 pt gap). */
+const GRID_SIZE = Math.floor((Device.screen.width - 40 - 14) / 2)
+
+/** Large tappable card for the two-column grid (Sonos home style). */
+export function MediaCard({ media, title, subtitle, onTap, size = GRID_SIZE, icon }: { media?: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number; icon?: string }) {
   return (
     <Button action={onTap} buttonStyle="plain">
       <VStack alignment="leading" spacing={6} frame={{ width: size }}>
@@ -110,8 +113,8 @@ export function MediaCard({ media, title, subtitle, onTap, size = 150, icon }: {
   )
 }
 
-/** The round “+” at the end of a row. */
-export function AddCard({ label, onTap, size = 150 }: { label: string; onTap: () => void; size?: number }) {
+/** The “+” tile at the end of a grid. */
+export function AddCard({ label, onTap, size = GRID_SIZE }: { label: string; onTap: () => void; size?: number }) {
   return (
     <Button action={onTap} buttonStyle="plain">
       <VStack alignment="leading" spacing={6} frame={{ width: size }}>
@@ -130,16 +133,14 @@ export function AddCard({ label, onTap, size = 150 }: { label: string; onTap: ()
   )
 }
 
-/** Row title plus a horizontally scrolling strip. */
+/** Title plus a two-column grid. */
 export function Shelf({ title, children }: { title: string; children: any }) {
   return (
     <VStack alignment="leading" spacing={10}>
       <Text font="title2" fontWeight="bold" padding={{ horizontal: 20 }}>{title}</Text>
-      <ScrollView axes="horizontal" scrollIndicator="hidden">
-        <HStack alignment="top" spacing={14} padding={{ horizontal: 20 }}>
-          {children}
-        </HStack>
-      </ScrollView>
+      <LazyVGrid columns={[{ size: { type: "flexible" } }, { size: { type: "flexible" } }]} alignment="leading" spacing={14} padding={{ horizontal: 20 }}>
+        {children}
+      </LazyVGrid>
     </VStack>
   )
 }

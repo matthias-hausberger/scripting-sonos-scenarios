@@ -20,13 +20,13 @@ export function readCachedNowPlaying(): { np: NowPlaying | null; at: number } | 
 let current: NowPlaying | null = null
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | null = null
-let inflight = false
+let inflightSince = 0
 let failures = 0
 let holdUntil = 0
 let lastKey = ""
 let lastWidgetReload = 0
 
-const POLL_MS = 5000
+const POLL_MS = 4000
 
 /** Pauses polling for a moment, e.g. while a volume slider is being dragged, so values do not jump back. */
 export function holdPolling(ms: number) {
@@ -56,8 +56,10 @@ function pushOutputs(np: NowPlaying | null) {
 }
 
 export async function refreshNowPlaying(): Promise<NowPlaying | null> {
-  if (inflight || Date.now() < holdUntil) return current
-  inflight = true
+  const now = Date.now()
+  // A request that hangs must not block polling forever.
+  if ((inflightSince && now - inflightSince < 12000) || now < holdUntil) return current
+  inflightSince = now
   try {
     const np = await getNowPlaying()
     cacheNowPlaying(np)
@@ -66,8 +68,14 @@ export async function refreshNowPlaying(): Promise<NowPlaying | null> {
     pushOutputs(np)
   } catch (e) {
     if (failures++ === 0) log.debug("Now playing refresh failed", errorMessage(e))
+    // After two failures in a row the old state is no longer trustworthy.
+    if (failures >= 2 && current) {
+      cacheNowPlaying(null)
+      setNowPlaying(null)
+      pushOutputs(null)
+    }
   } finally {
-    inflight = false
+    inflightSince = 0
   }
   return current
 }

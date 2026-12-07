@@ -84,7 +84,6 @@ function HomeTab() {
               {s.scenarios.map((sc) => (
                 <MediaCard key={sc.id} media={coverOf(sc)} icon="slider.horizontal.3" title={sc.name} subtitle={describeScenario(sc)} onTap={() => openScenario(sc)} />
               ))}
-              <AddCard label="New scenario" onTap={() => newScenario()} />
             </Shelf>
           ) : s.library.length > 0 ? (
             <VStack padding={{ horizontal: 20 }}>
