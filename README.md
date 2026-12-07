@@ -10,7 +10,8 @@ Start a Spotify playlist on chosen Sonos speakers from an NFC tag or any Shortcu
 
 1. Install the [Scripting](https://apps.apple.com/app/id6479691128) app on your iPhone.
 2. On the iPhone tap **[Install Sonos Scenarios](https://matthias-hausberger.github.io/scripting-sonos-scenarios/)**. The page opens Scripting, which asks to import the script.
-3. Or download the latest release file yourself: [Sonos-Scenarios.scripting](https://github.com/matthias-hausberger/scripting-sonos-scenarios/releases/latest/download/Sonos-Scenarios.scripting). Open it with Scripting.
+
+Alternatively, download the latest release file yourself and open it with Scripting: [Sonos-Scenarios.scripting](https://github.com/matthias-hausberger/scripting-sonos-scenarios/releases/latest/download/Sonos-Scenarios.scripting). Open it with Scripting.
 
 Raw link (always the latest release):
 
