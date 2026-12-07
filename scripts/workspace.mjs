@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 export const WORKSPACE = process.env.SCRIPTING_WORKSPACE ?? join(ROOT, ".scripting-dev")
-export const SCRIPT_NAME = "Sonos Spotify"
+export const SCRIPT_NAME = "Sonos Scenarios"
 export const PORT = process.env.SCRIPTING_PORT ?? "4400"
 export const CLI = join(ROOT, "node_modules", ".bin", "scripting-cli")
 

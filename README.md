@@ -1,4 +1,4 @@
-# Sonos Spotify for Scripting
+# Sonos Scenarios for Scripting
 
 Start a Spotify playlist on chosen Sonos speakers from an NFC tag or any Shortcut. Runs inside the [Scripting](https://apps.apple.com/app/id6479691128) app on iOS and is written in TypeScript/TSX.
 
@@ -38,15 +38,15 @@ Deployment to other phones comes later. For now the script is loaded from this r
 
 1. **Mac:** `pnpm install` once, then start the dev server: in Paseo, start the workspace script **dev**, or run `pnpm dev`. It mirrors `app/` into `.scripting-dev/` (git-ignored), keeps it in sync on every save, and prints the server addresses and a QR code.
 2. **iPhone:** open Scripting and connect to the dev server. Pick the Mac from the list (Bonjour), or scan the QR code / enter an address from the `pnpm dev` output. Bonjour does not cross VPNs such as Tailscale; enter the address manually in that case.
-3. **Mac, first time only:** `pnpm phone:create` creates the script “Sonos Spotify” on the phone from this repo (no AirDrop needed). Do not create an empty script with that name in the app yourself: sync works both ways, and an empty app-side copy can overwrite files.
-4. **iPhone:** run **Sonos Spotify**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), create a **scenario** (steps such as “play this on these speakers”). Settings → *Help and diagnostics* → *Help* explains sharing from Spotify and Shortcuts/NFC. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Help and diagnostics* → *Spotify on Sonos* shows and overrides them.
+3. **Mac, first time only:** `pnpm phone:create` creates the script “Sonos Scenarios” on the phone from this repo (no AirDrop needed). Do not create an empty script with that name in the app yourself: sync works both ways, and an empty app-side copy can overwrite files.
+4. **iPhone:** run **Sonos Scenarios**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), create a **scenario** (steps such as “play this on these speakers”). Settings → *Help and diagnostics* → *Help* explains sharing from Spotify and Shortcuts/NFC. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Help and diagnostics* → *Spotify on Sonos* shows and overrides them.
 5. **Iterate:** edit files in `app/` and they sync to the phone automatically. `pnpm phone:run` runs the script and streams its logs to the terminal, `pnpm phone:status` shows the connection, and `pnpm phone:attach` re-selects the script as the debug script after reconnecting. `pnpm typecheck` uses the declarations the App writes into the workspace; they are copied to `dts/` once the phone has connected.
 
 If the phone reconnects with an older copy and overwrites the workspace, run `pnpm sync` (or save any file). The port defaults to 4400; set `SCRIPTING_PORT` to change it.
 
 ### Without the dev server
 
-`pnpm package` creates `dist/Sonos Spotify.scripting`. AirDrop it to the iPhone and open it with Scripting.
+`pnpm package` creates `dist/Sonos Scenarios.scripting`. AirDrop it to the iPhone and open it with Scripting.
 
 ## Concepts
 
@@ -64,7 +64,7 @@ The **Now playing** block at the bottom of the Home tab controls the playing gro
 
 ## Shortcuts and NFC
 
-In the app: open a scenario → *Create shortcut* (copies the shortcut info and opens Shortcuts) or *Copy shortcut info*. In the shortcut use **Scripting › Run Intent Script**, script *Sonos Spotify*, and paste the info into **Texts** (the “Parameter” slot expects a file; use a Text action and pass its result if you prefer). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
+In the app: open a scenario → *Create shortcut* (copies the shortcut info and opens Shortcuts) or *Copy shortcut info*. In the shortcut use **Scripting › Run Intent Script**, script *Sonos Scenarios*, and paste the info into **Texts** (the “Parameter” slot expects a file; use a Text action and pass its result if you prefer). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
 
 - JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
@@ -84,7 +84,7 @@ Both show **where music plays** and give you **previous, play/pause, next and vo
 
 ## Sharing between devices
 
-Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Spotify?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
+Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Scenarios?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Sharing a file to the script needs *Files* enabled in the script's Intent settings. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
 
 ## Reporting a problem
 
@@ -120,7 +120,7 @@ app/                    the Scripting script (what gets packaged and synced)
   ui/                   screens (Home and Scenarios tabs, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
 scripts/dev.mjs         pnpm dev: mirror app/ and run scripting-cli start
 scripts/cli.mjs         pnpm cli <args>: scripting-cli inside the dev workspace
-scripts/package.sh      pnpm package: build dist/Sonos Spotify.scripting
+scripts/package.sh      pnpm package: build dist/Sonos Scenarios.scripting
 paseo.json              Paseo workspace scripts (dev, typecheck, package)
 ```
 

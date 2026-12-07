@@ -153,7 +153,7 @@ async function run() {
         </VStack>
       )
     } else if (list.length === 0) {
-      content = <Empty text="Create a scenario in Sonos Spotify" />
+      content = <Empty text="Create a scenario in Sonos Scenarios" />
     } else {
       content = (
         <VStack alignment="leading" spacing={8} padding={12}>

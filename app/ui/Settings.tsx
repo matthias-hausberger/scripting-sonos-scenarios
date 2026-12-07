@@ -79,7 +79,7 @@ function Settings() {
           <Button
             title="As file"
             systemImage="doc"
-            action={() => run("Creating file", async () => { await ShareSheet.present([await saveBundleFile(bundleAll(), "Sonos Spotify setup")]) })}
+            action={() => run("Creating file", async () => { await ShareSheet.present([await saveBundleFile(bundleAll(), "Sonos Scenarios setup")]) })}
           />
         </Menu>
         <Menu title="Import" systemImage="square.and.arrow.down">
@@ -97,7 +97,7 @@ function Settings() {
               run("Reading file", async () => {
                 const [path] = await DocumentPicker.pickFiles({ allowsMultipleSelection: false })
                 if (!path) return
-                if (!(await importFromText(await FileManager.readAsString(path)))) throw new Error("This file is not a Sonos Spotify share.")
+                if (!(await importFromText(await FileManager.readAsString(path)))) throw new Error("This file is not a Sonos Scenarios share.")
               })
             }
           />

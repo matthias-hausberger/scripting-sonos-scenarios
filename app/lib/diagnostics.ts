@@ -273,7 +273,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
 
   const failed = findings.filter((f) => !f.ok)
   const head: string[] = [
-    "SONOS SPOTIFY DIAGNOSTIC REPORT",
+    "SONOS SCENARIOS DIAGNOSTIC REPORT",
     `Created ${new Date().toISOString()} in ${Math.round((Date.now() - started) / 1000)} s`,
     "",
     "===== SUMMARY =====",
@@ -288,7 +288,7 @@ export async function buildReport(opts: ReportOptions): Promise<string> {
 /** Writes the report to a temporary .txt file and returns its path. */
 export async function saveReport(report: string): Promise<string> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
-  const path = `${FileManager.temporaryDirectory}/Sonos-Spotify-Diagnostics-${stamp}.txt`
+  const path = `${FileManager.temporaryDirectory}/Sonos-Scenarios-Diagnostics-${stamp}.txt`
   await FileManager.writeAsString(path, report)
   return path
 }

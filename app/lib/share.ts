@@ -11,7 +11,7 @@ import { MediaRef, Scenario } from "./types"
 const log = logger("share")
 
 export interface Bundle {
-  format: "sonos-spotify"
+  format: "sonos-scenarios"
   version: 1
   created: number
   scenarios: Scenario[]
@@ -20,12 +20,12 @@ export interface Bundle {
 
 export function bundleForScenario(sc: Scenario): Bundle {
   const library = playSteps(sc).map((s) => s.media)
-  return { format: "sonos-spotify", version: 1, created: Date.now(), scenarios: [sc], library }
+  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: [sc], library }
 }
 
 export function bundleAll(): Bundle {
   const s = getState()
-  return { format: "sonos-spotify", version: 1, created: Date.now(), scenarios: s.scenarios, library: s.library }
+  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: s.scenarios, library: s.library }
 }
 
 function toBase64Url(text: string): string {
@@ -56,7 +56,7 @@ export function parseBundle(input: string): Bundle | null {
       json = fromBase64Url(decodeURIComponent(encoded)) ?? ""
     }
     const b = JSON.parse(json) as Bundle
-    if (b.format !== "sonos-spotify" || !Array.isArray(b.scenarios) || !Array.isArray(b.library)) return null
+    if (b.format !== "sonos-scenarios" || !Array.isArray(b.scenarios) || !Array.isArray(b.library)) return null
     return b
   } catch (e) {
     log.debug("Not a bundle", errorMessage(e))
@@ -122,8 +122,8 @@ export async function applyImport(b: Bundle): Promise<number> {
 
 /** Writes the bundle as a JSON file in the temp directory and returns its path. */
 export async function saveBundleFile(bundle: Bundle, title: string): Promise<string> {
-  const safe = title.replace(/[^\w\- ]+/g, "").trim() || "Sonos Spotify"
-  const path = `${FileManager.temporaryDirectory}/${safe}.sonosspotify.json`
+  const safe = title.replace(/[^\w\- ]+/g, "").trim() || "Sonos Scenarios"
+  const path = `${FileManager.temporaryDirectory}/${safe}.sonosscenarios.json`
   await FileManager.writeAsString(path, JSON.stringify(bundle, null, 2))
   return path
 }

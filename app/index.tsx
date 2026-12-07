@@ -47,7 +47,7 @@ async function run() {
     log.info("Started with query parameters", params)
     try {
       const result = await handleCommand(params)
-      if (!result.ok) await Dialog.alert({ title: "Sonos Spotify", message: result.message })
+      if (!result.ok) await Dialog.alert({ title: "Sonos Scenarios", message: result.message })
     } catch (e) {
       log.error("Run URL command failed", e)
       await Dialog.alert({ title: "Playback failed", message: errorMessage(e) })
@@ -60,7 +60,7 @@ async function run() {
     // Opened from a share link (AirDrop, Messages, QR): show what it contains, then continue to the app.
     init(spotify.isConnected())
     try {
-      if (!(await importFromText(params.import))) await Dialog.alert({ title: "Cannot import", message: "This link does not contain a Sonos Spotify share." })
+      if (!(await importFromText(params.import))) await Dialog.alert({ title: "Cannot import", message: "This link does not contain a Sonos Scenarios share." })
     } catch (e) {
       log.error("Import link failed", e)
       await Dialog.alert({ title: "Import failed", message: errorMessage(e) })
