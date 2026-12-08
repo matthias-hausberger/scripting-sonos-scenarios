@@ -35,14 +35,14 @@ export function toggleExpanded(np: NowPlaying) {
 
 const LAST_RUN_KEY = "v2.lastWidgetRun"
 
-/** The widget marks the scenario button pressed last, as long as this is recent. */
+/** The widget highlights the scenario button pressed last, as long as this is recent. */
 export function saveWidgetRun(id: string, ok: boolean) {
   Storage.set(LAST_RUN_KEY, { id, ok, at: Date.now() })
 }
 
-export function recentWidgetRun(): { id: string; ok: boolean } | null {
+export function recentWidgetRun(): { id: string; ok: boolean; until: number } | null {
   const run = Storage.get<{ id: string; ok: boolean; at: number }>(LAST_RUN_KEY)
-  return run && Date.now() - run.at < 60_000 ? run : null
+  return run && Date.now() - run.at < 30_000 ? { id: run.id, ok: run.ok, until: run.at + 30_000 } : null
 }
 
 // ---------------------------------------------------------------- optimistic updates

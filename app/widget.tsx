@@ -1,4 +1,4 @@
-import { Button, Color, HStack, Image, Script, Spacer, Text, VStack, Widget } from "scripting"
+import { Button, Color, HStack, Image, Script, Spacer, Text, Toggle, VStack, Widget } from "scripting"
 import {
   WidgetExpandIntent,
   WidgetNextIntent,
@@ -45,18 +45,32 @@ async function loadNowPlaying(): Promise<NowPlaying | null> {
 const BACKGROUND = { colors: ["#1F4A37", "#14231F", "#0E1013"] as Color[], startPoint: "topLeading" as const, endPoint: "bottomTrailing" as const }
 const FILL = "rgba(255,255,255,0.12)"
 
-/** A filled button: the whole shape is the touch target and dims while pressed. Without `width` it fills the row. */
+/** What iOS adds around the label of a button toggle, on both sides together. */
+const TOGGLE_PADDING = { width: 24, height: 14 }
+
+/**
+ * A toggle, because iOS switches it as soon as it is tapped: it lights up green, the green `main` button goes dark.
+ * iOS draws the filled shape. Without `width` it fills the row.
+ */
 function Control({ icon, intent, width, height = 44, main = false }: { icon: string; intent: any; width?: number; height?: number; main?: boolean }) {
+  const inner = height - TOGGLE_PADDING.height
   return (
-    <Button intent={intent} buttonStyle="plain">
+    <Toggle value={main} intent={intent} toggleStyle="button" buttonBorderShape="capsule" tint="systemGreen">
       <Image
         systemName={icon}
         font={height * (main ? 0.5 : 0.4)}
-        foregroundStyle={main ? "white" : "label"}
-        frame={width ? { width, height } : { maxWidth: "infinity", minHeight: height, maxHeight: height }}
-        background={{ style: main ? "systemGreen" : FILL, shape: "capsule" }}
-        contentShape="rect"
+        foregroundStyle="white"
+        frame={width ? { width: width - TOGGLE_PADDING.width, height: inner } : { maxWidth: "infinity", minHeight: inner, maxHeight: inner }}
       />
+    </Toggle>
+  )
+}
+
+/** Lock Screen widgets are tinted by the system, so their buttons stay bare symbols. */
+function AccessoryControl({ icon, intent, size }: { icon: string; intent: any; size: number }) {
+  return (
+    <Button intent={intent} buttonStyle="plain">
+      <Image systemName={icon} font={size * 0.4} frame={{ maxWidth: "infinity", minHeight: size, maxHeight: size }} background={{ style: FILL, shape: "capsule" }} contentShape="rect" />
     </Button>
   )
 }
@@ -142,25 +156,17 @@ function Speakers({ np, height, spacing }: { np: NowPlaying; height: number; spa
   )
 }
 
+/** A toggle, because iOS switches it on as soon as it is tapped, before the script runs. */
 function ScenarioButton({ sc }: { sc: Scenario }) {
   const run = recentWidgetRun()
   const ran = run?.id === sc.id ? run : null
   return (
-    <Button intent={WidgetPlayScenarioIntent({ id: sc.id })} buttonStyle="plain">
-      <HStack
-        spacing={8}
-        padding={{ horizontal: 10 }}
-        frame={{ maxWidth: "infinity", minHeight: 30, maxHeight: 90, alignment: "leading" }}
-        background={{ style: FILL, shape: { type: "rect", cornerRadius: 14 } }}
-      >
-        <Image
-          systemName={!ran ? "play.circle.fill" : ran.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"}
-          foregroundStyle={ran && !ran.ok ? "systemOrange" : "systemGreen"}
-          font={22}
-        />
-        <Text font="subheadline" fontWeight="semibold" lineLimit={2} minScaleFactor={0.8}>{sc.name}</Text>
+    <Toggle value={!!ran} intent={WidgetPlayScenarioIntent({ id: sc.id })} toggleStyle="button" buttonBorderShape={{ roundedRectangleRadius: 14 }} tint={ran && !ran.ok ? "systemOrange" : "systemGreen"}>
+      <HStack spacing={8} frame={{ maxWidth: "infinity", minHeight: 30 - TOGGLE_PADDING.height, maxHeight: 90 - TOGGLE_PADDING.height, alignment: "leading" }}>
+        <Image systemName={!ran ? "play.circle.fill" : ran.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"} foregroundStyle="white" font={22} />
+        <Text font="subheadline" fontWeight="semibold" foregroundStyle="white" lineLimit={2} minScaleFactor={0.8}>{sc.name}</Text>
       </HStack>
-    </Button>
+    </Toggle>
   )
 }
 
@@ -206,8 +212,8 @@ async function run() {
   const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
   const visible = scenarios.filter((sc) => sc.showInWidgets !== false).sort((a, b) => a.name.localeCompare(b.name))
   const np = wantScenarios || single ? null : await loadNowPlaying()
-  // Sooner after a scenario button, so its mark goes away again.
-  const reload = { policy: "after" as const, date: new Date(Date.now() + (recentWidgetRun() ? 60 : 2 * 60) * 1000) }
+  // Right when the highlight of a scenario button ends, so it goes away.
+  const reload = { policy: "after" as const, date: new Date(recentWidgetRun()?.until ?? Date.now() + 2 * 60 * 1000) }
 
   const roomText = (n: NowPlaying) => (n.members.length > 1 ? `${n.coordinatorName} +${n.members.length - 1}` : n.coordinatorName)
 
@@ -215,15 +221,15 @@ async function run() {
   if (family === "accessoryInline") {
     content = <Text>{np ? `${isPlaying(np) ? "▶" : "⏸"} ${roomText(np)}` : "Sonos"}</Text>
   } else if (family === "accessoryCircular") {
-    content = np ? <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} width={54} height={54} /> : <Image systemName="hifispeaker.fill" />
+    content = np ? <AccessoryControl icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={54} /> : <Image systemName="hifispeaker.fill" />
   } else if (family === "accessoryRectangular") {
     content = np ? (
       <VStack spacing={4}>
         <Text font="caption" lineLimit={1}>{roomText(np)}</Text>
         <HStack spacing={6}>
-          <Control icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} height={38} />
-          <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} height={38} />
-          <Control icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} height={38} />
+          <AccessoryControl icon="backward.fill" intent={WidgetPreviousIntent({ uuid: np.coordinatorUuid })} size={38} />
+          <AccessoryControl icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid: np.coordinatorUuid })} size={38} />
+          <AccessoryControl icon="forward.fill" intent={WidgetNextIntent({ uuid: np.coordinatorUuid })} size={38} />
         </HStack>
       </VStack>
     ) : (

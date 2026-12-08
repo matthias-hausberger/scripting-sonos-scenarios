@@ -79,7 +79,10 @@ async function widgetCommand(input: Record<string, unknown>) {
   try {
     ok = (await handleCommand(input)).ok
   } finally {
-    if (input.action === "play") saveWidgetRun(String(input.id), ok)
+    if (input.action === "play") {
+      saveWidgetRun(String(input.id), ok)
+      Widget.reloadAll()
+    }
     const np = await getNowPlaying(undefined, false).catch(() => null)
     cacheNowPlaying(np)
     Widget.reloadAll()
