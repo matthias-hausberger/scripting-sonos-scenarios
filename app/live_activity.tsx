@@ -11,7 +11,7 @@ import {
   VStack,
 } from "scripting"
 import { NextTrackIntent, PreviousTrackIntent, TogglePlayIntent, VolumeDownIntent, VolumeUpIntent } from "./app_intents"
-import { ACTIVITY_NAME, ActivityState, nowPlayingURL } from "./lib/liveactivity"
+import { ACTIVITY_NAME, ActivityState } from "./lib/liveactivity"
 
 /** A filled button: the whole shape is the touch target and dims while pressed. */
 function Control({ icon, intent, width = 46, main = false }: { icon: string; intent: any; width?: number; main?: boolean }) {
@@ -56,33 +56,28 @@ function Room({ state }: { state: ActivityState }) {
   )
 }
 
-const NowPlayingActivity = LiveActivity.register<ActivityState>(ACTIVITY_NAME, (state) => {
-  const url = nowPlayingURL(state.coordinatorUuid)
-  return (
-    <LiveActivityUI
-      content={
-        <VStack spacing={12} padding={14} widgetURL={url}>
-          <HStack>
-            <Room state={state} />
-            <Spacer />
-          </HStack>
-          <Controls state={state} />
-        </VStack>
-      }
-      compactLeading={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" widgetURL={url} />}
-      compactTrailing={<Image systemName={state.playing ? "pause.fill" : "play.fill"} widgetURL={url} />}
-      minimal={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" widgetURL={url} />}
-    >
-      <LiveActivityUIExpandedCenter>
-        <VStack widgetURL={url}>
+const NowPlayingActivity = LiveActivity.register<ActivityState>(ACTIVITY_NAME, (state) => (
+  <LiveActivityUI
+    content={
+      <VStack spacing={12} padding={14}>
+        <HStack>
           <Room state={state} />
-        </VStack>
-      </LiveActivityUIExpandedCenter>
-      <LiveActivityUIExpandedBottom>
+          <Spacer />
+        </HStack>
         <Controls state={state} />
-      </LiveActivityUIExpandedBottom>
-    </LiveActivityUI>
-  )
-})
+      </VStack>
+    }
+    compactLeading={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" />}
+    compactTrailing={<Image systemName={state.playing ? "pause.fill" : "play.fill"} />}
+    minimal={<Image systemName="hifispeaker.fill" foregroundStyle="systemGreen" />}
+  >
+    <LiveActivityUIExpandedCenter>
+      <Room state={state} />
+    </LiveActivityUIExpandedCenter>
+    <LiveActivityUIExpandedBottom>
+      <Controls state={state} />
+    </LiveActivityUIExpandedBottom>
+  </LiveActivityUI>
+))
 
 export default NowPlayingActivity

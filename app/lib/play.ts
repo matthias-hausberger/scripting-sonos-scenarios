@@ -194,7 +194,7 @@ async function startMedia(coordinator: SonosSpeaker, media: MediaRef, shuffle: b
 export async function playScenario(scenario: Scenario, opts: PlayOptions = {}): Promise<string | null> {
   // The steps are part of the key: the same scenario with other music or speakers is a different request.
   const key = `${scenario.id}|${JSON.stringify(scenario.steps)}`
-  const run = await enqueue(key, () => runScenarioSteps(scenario, opts), () => opts.onStatus?.("Waiting for another scenario…"))
+  const run = await enqueue(scenario.id, key, () => runScenarioSteps(scenario, opts), () => opts.onStatus?.("Waiting for another scenario…"))
   return run ? run.result : null
 }
 

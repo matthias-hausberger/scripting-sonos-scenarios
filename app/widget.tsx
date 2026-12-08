@@ -10,8 +10,9 @@ import {
   WidgetVolumeUpIntent,
 } from "./app_intents"
 import { nowPlayingURL, volumeSummary } from "./lib/liveactivity"
-import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying, recentWidgetRun } from "./lib/nowplaying"
+import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying } from "./lib/play"
+import { RunState, queueBusy, runState } from "./lib/queue"
 import * as spotify from "./lib/spotify"
 import { init, getState } from "./lib/store"
 import { NowPlaying, Scenario } from "./lib/types"
@@ -23,7 +24,8 @@ async function loadNowPlaying(): Promise<NowPlaying | null> {
   const pending = pendingNowPlaying()
   if (pending) return pending
   const cached = readCachedNowPlaying()
-  if (cached && Date.now() - cached.at < 10_000) return cached.np
+  // While a scenario runs, draw at once so its state shows up without waiting for the speakers.
+  if (cached && (queueBusy() || Date.now() - cached.at < 10_000)) return cached.np
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), 4000) })
@@ -156,15 +158,25 @@ function Speakers({ np, height, spacing }: { np: NowPlaying; height: number; spa
   )
 }
 
+const RUN_LOOK: Record<RunState, { icon: string; tint: Color; label?: string }> = {
+  waiting: { icon: "clock.fill", tint: "systemGray", label: "Waiting…" },
+  running: { icon: "hourglass", tint: "systemBlue", label: "Running…" },
+  ok: { icon: "checkmark.circle.fill", tint: "systemGreen" },
+  failed: { icon: "exclamationmark.triangle.fill", tint: "systemOrange" },
+}
+
 /** A toggle, because iOS switches it on as soon as it is tapped, before the script runs. */
 function ScenarioButton({ sc }: { sc: Scenario }) {
-  const run = recentWidgetRun()
-  const ran = run?.id === sc.id ? run : null
+  const run = runState(sc.id)
+  const look = run ? RUN_LOOK[run.state] : null
   return (
-    <Toggle value={!!ran} intent={WidgetPlayScenarioIntent({ id: sc.id })} toggleStyle="button" buttonBorderShape={{ roundedRectangleRadius: 14 }} tint={ran && !ran.ok ? "systemOrange" : "systemGreen"}>
+    <Toggle value={!!run} intent={WidgetPlayScenarioIntent({ id: sc.id })} toggleStyle="button" buttonBorderShape={{ roundedRectangleRadius: 14 }} tint={look?.tint ?? "systemGreen"}>
       <HStack spacing={8} frame={{ maxWidth: "infinity", minHeight: 30 - TOGGLE_PADDING.height, maxHeight: 90 - TOGGLE_PADDING.height, alignment: "leading" }}>
-        <Image systemName={!ran ? "play.circle.fill" : ran.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"} foregroundStyle="white" font={22} />
-        <Text font="subheadline" fontWeight="semibold" foregroundStyle="white" lineLimit={2} minScaleFactor={0.8}>{sc.name}</Text>
+        <Image systemName={look?.icon ?? "play.circle.fill"} foregroundStyle="white" font={22} />
+        <VStack alignment="leading" spacing={0}>
+          <Text font="subheadline" fontWeight="semibold" foregroundStyle="white" lineLimit={look?.label ? 1 : 2} minScaleFactor={0.8}>{sc.name}</Text>
+          {look?.label ? <Text font="caption2" foregroundStyle="white" lineLimit={1}>{look.label}</Text> : null}
+        </VStack>
       </HStack>
     </Toggle>
   )
@@ -212,8 +224,10 @@ async function run() {
   const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
   const visible = scenarios.filter((sc) => sc.showInWidgets !== false).sort((a, b) => a.name.localeCompare(b.name))
   const np = wantScenarios || single ? null : await loadNowPlaying()
-  // Right when the highlight of a scenario button ends, so it goes away.
-  const reload = { policy: "after" as const, date: new Date(recentWidgetRun()?.until ?? Date.now() + 2 * 60 * 1000) }
+  // Soon enough that the state of a scenario button does not linger.
+  const ends = scenarios.map((sc) => runState(sc.id)?.until).filter((t): t is number => !!t)
+  const next = queueBusy() ? Date.now() + 15_000 : ends.length ? Math.min(...ends) : Date.now() + 2 * 60 * 1000
+  const reload = { policy: "after" as const, date: new Date(next) }
 
   const roomText = (n: NowPlaying) => (n.members.length > 1 ? `${n.coordinatorName} +${n.members.length - 1}` : n.coordinatorName)
 

@@ -30,18 +30,6 @@ export function toggleExpanded(np: NowPlaying) {
   Storage.set(EXPANDED_KEY, isExpanded(np) ? "" : np.coordinatorUuid)
 }
 
-const LAST_RUN_KEY = "v2.lastWidgetRun"
-
-/** The widget highlights the scenario button pressed last, as long as this is recent. */
-export function saveWidgetRun(id: string, ok: boolean) {
-  Storage.set(LAST_RUN_KEY, { id, ok, at: Date.now() })
-}
-
-export function recentWidgetRun(): { id: string; ok: boolean; until: number } | null {
-  const run = Storage.get<{ id: string; ok: boolean; at: number }>(LAST_RUN_KEY)
-  return run && Date.now() - run.at < 30_000 ? { id: run.id, ok: run.ok, until: run.at + 30_000 } : null
-}
-
 // ---------------------------------------------------------------- optimistic updates
 
 /** What the buttons of one group have asked for and Sonos has not confirmed yet. */

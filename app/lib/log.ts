@@ -4,7 +4,6 @@ const KEY = "debugLog"
 const MAX_ENTRIES = 600
 const MAX_DATA = 6000
 
-let entries: LogEntry[] = Storage.get<LogEntry[]>(KEY) ?? []
 let verbose = false
 const listeners = new Set<() => void>()
 
@@ -32,9 +31,8 @@ export function log(level: LogLevel, cat: string, msg: string, data?: unknown) {
   if (level === "debug" && !verbose) return
   const entry: LogEntry = { t: Date.now(), level, cat, msg, data: stringify(data) }
   console.log(`[${level}] ${cat}: ${msg}${entry.data ? `\n${entry.data}` : ""}`)
-  entries.push(entry)
-  if (entries.length > MAX_ENTRIES) entries = entries.slice(entries.length - MAX_ENTRIES)
-  Storage.set(KEY, entries)
+  // Read anew each time: the app, widget and intents run side by side and share the log.
+  Storage.set(KEY, [...getLog(), entry].slice(-MAX_ENTRIES))
   listeners.forEach((l) => l())
 }
 
@@ -46,12 +44,11 @@ export const logger = (cat: string) => ({
 })
 
 export function getLog(): LogEntry[] {
-  return entries
+  return Storage.get<LogEntry[]>(KEY) ?? []
 }
 
 export function clearLog() {
-  entries = []
-  Storage.set(KEY, entries)
+  Storage.set(KEY, [])
   listeners.forEach((l) => l())
 }
 
@@ -73,7 +70,7 @@ export function formatEntry(e: LogEntry): string {
 }
 
 export function exportLog(): string {
-  return entries.map(formatEntry).join("\n\n")
+  return getLog().map(formatEntry).join("\n\n")
 }
 
 /** Writes the log as a text file in the temp directory and returns its path. */

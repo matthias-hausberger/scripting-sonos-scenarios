@@ -1,10 +1,11 @@
 import { AppIntentManager, AppIntentProtocol, Widget } from "scripting"
 import { updateLiveActivity } from "./lib/liveactivity"
 import { errorMessage, logger } from "./lib/log"
-import { Change, cacheNowPlaying, knownNowPlaying, optimistic, pendingNowPlaying, press, saveWidgetRun, toggleExpanded } from "./lib/nowplaying"
+import { Change, cacheNowPlaying, knownNowPlaying, optimistic, pendingNowPlaying, press, toggleExpanded } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying, handleCommand } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init } from "./lib/store"
+import { NowPlaying } from "./lib/types"
 
 type Target = { uuid?: string }
 const widgetLog = logger("widget")
@@ -81,26 +82,13 @@ export const VolumeDownIntent = AppIntentManager.register({
 // Buttons of the Home Screen widget. After the action the widget is told to redraw from the fresh state.
 async function widgetCommand(input: Record<string, unknown>) {
   init(spotify.isConnected())
-  let ok = false
-  let skipped = false
   try {
     const result = await handleCommand(input)
-    ok = result.ok
-    skipped = !!result.skipped
-    if (!ok) widgetLog.warn("Command failed", result.message)
+    if (!result.ok) widgetLog.warn("Command failed", result.message)
+    // An ignored press leaves the running scenario alone and only shows its state again.
+    if (result.skipped) return Widget.reloadAll()
   } catch (e) {
     widgetLog.error("Command failed", errorMessage(e))
-  } finally {
-    // An ignored press leaves the running scenario alone and only redraws the button.
-    if (skipped) Widget.reloadAll()
-    else await showResult(input, ok)
-  }
-}
-
-async function showResult(input: Record<string, unknown>, ok: boolean) {
-  if (input.action === "play") {
-    saveWidgetRun(String(input.id), ok)
-    Widget.reloadAll()
   }
   const np = await getNowPlaying(undefined, false).catch(() => null)
   cacheNowPlaying(np)
@@ -143,14 +131,21 @@ export const WidgetExpandIntent = AppIntentManager.register({
   protocol: AppIntentProtocol.AppIntent,
   perform: async ({ uuid }: { uuid: string }) => {
     init(spotify.isConnected())
-    // Ask Sonos first: speakers may have joined or left since the widget was drawn.
-    const fresh = await getNowPlaying(uuid, false).catch(() => null)
-    const np = fresh ? optimistic(fresh) : knownNowPlaying(uuid)
-    if (!np) return
-    // A different leader means the old group is gone: show the new one instead of toggling.
-    if (np.coordinatorUuid === uuid) toggleExpanded(np)
-    cacheNowPlaying(np)
-    Widget.reloadAll()
+    // Open or close right away with what is known, and ask Sonos meanwhile: speakers may have joined or left.
+    const request = getNowPlaying(uuid, false).catch(() => null)
+    const known = knownNowPlaying(uuid)
+    const show = (np: NowPlaying) => {
+      cacheNowPlaying(np)
+      Widget.reloadAll()
+    }
+    if (known) {
+      toggleExpanded(known)
+      show(optimistic(known))
+    }
+    const fresh = await request
+    if (!fresh || pendingNowPlaying()) return
+    if (!known && fresh.coordinatorUuid === uuid) toggleExpanded(fresh)
+    show(fresh)
   },
 })
 
