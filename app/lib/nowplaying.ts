@@ -1,5 +1,5 @@
 import { Widget, useEffect, useState } from "scripting"
-import { updateLiveActivity } from "./liveactivity"
+import { expireLiveActivity, updateLiveActivity } from "./liveactivity"
 import { errorMessage, logger } from "./log"
 import { listNowPlaying, togglePlayPause } from "./play"
 import * as sonos from "./sonos"
@@ -271,6 +271,8 @@ export async function refreshNowPlaying(): Promise<NowPlaying | null> {
     setList(list)
     failures = 0
     pushOutputs(np && optimistic(np))
+    // Every poll, not only on changes: time passing is what ends an idle activity.
+    await expireLiveActivity(np && optimistic(np))
   } catch (e) {
     if (failures++ === 0) log.debug("Now playing refresh failed", errorMessage(e))
     // After two failures in a row the old state is no longer trustworthy.
@@ -279,6 +281,7 @@ export async function refreshNowPlaying(): Promise<NowPlaying | null> {
       setList([])
       pushOutputs(null)
     }
+    if (failures >= 2) await expireLiveActivity(null)
   } finally {
     inflightSince = 0
   }

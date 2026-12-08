@@ -1,5 +1,5 @@
 import { AppIntentManager, AppIntentProtocol, Widget } from "scripting"
-import { updateLiveActivity } from "./lib/liveactivity"
+import { expireLiveActivity, updateLiveActivity } from "./lib/liveactivity"
 import { errorMessage, logger } from "./lib/log"
 import { Change, cacheNowPlaying, knownNowPlaying, optimistic, pendingNowPlaying, press, toggleExpanded } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying, handleCommand } from "./lib/play"
@@ -42,7 +42,8 @@ async function pressButton(change: Change, uuid?: string, fromWidget = false) {
   await updateLiveActivity(confirmed)
   // The press worked on the speakers known before; the group may have changed since.
   const fresh = await getNowPlaying(uuid, false).catch(() => null)
-  if (!fresh || pendingNowPlaying()) return
+  if (pendingNowPlaying()) return
+  if (!fresh) return void (await expireLiveActivity(null))
   cacheNowPlaying(fresh)
   Widget.reloadAll()
   await updateLiveActivity(fresh)

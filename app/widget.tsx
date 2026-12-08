@@ -9,7 +9,7 @@ import {
   WidgetVolumeDownIntent,
   WidgetVolumeUpIntent,
 } from "./app_intents"
-import { nowPlayingURL, volumeSummary } from "./lib/liveactivity"
+import { expireLiveActivity, idleDeadline, nowPlayingURL, volumeSummary } from "./lib/liveactivity"
 import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying } from "./lib/play"
 import { RunState, queueBusy, runState } from "./lib/queue"
@@ -34,10 +34,15 @@ async function loadNowPlaying(): Promise<NowPlaying | null> {
     const optimistic = pendingNowPlaying()
     if (optimistic) return optimistic
     if (newer && newer.at !== cached?.at) return newer.np
-    if (live === "timeout") return cached?.np ?? null
+    if (live === "timeout") {
+      await expireLiveActivity(null)
+      return cached?.np ?? null
+    }
     cacheNowPlaying(live)
+    await expireLiveActivity(live)
     return live
   } catch {
+    await expireLiveActivity(null)
     return pendingNowPlaying() ?? readCachedNowPlaying()?.np ?? null
   } finally {
     if (timer !== undefined) clearTimeout(timer)
@@ -227,7 +232,8 @@ async function run() {
   // Soon enough that the state of a scenario button does not linger.
   const ends = scenarios.map((sc) => runState(sc.id)?.until).filter((t): t is number => !!t)
   const next = queueBusy() ? Date.now() + 15_000 : ends.length ? Math.min(...ends) : Date.now() + 2 * 60 * 1000
-  const reload = { policy: "after" as const, date: new Date(next) }
+  const deadline = idleDeadline()
+  const reload = { policy: "after" as const, date: new Date(deadline && deadline > Date.now() ? Math.min(next, deadline) : next) }
 
   const roomText = (n: NowPlaying) => (n.members.length > 1 ? `${n.coordinatorName} +${n.members.length - 1}` : n.coordinatorName)
 

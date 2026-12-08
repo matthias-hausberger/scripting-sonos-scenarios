@@ -37,12 +37,56 @@ export function toActivityState(np: NowPlaying | null): ActivityState {
   }
 }
 
+const IDLE_KEY = "v2.liveActivityIdleSince"
+const IDLE_MS = 5 * 60 * 1000
+
+/** When a running activity will be due to end, if nothing is seen playing until then. */
+export function idleDeadline(): number | null {
+  const since = Storage.get<number>(IDLE_KEY)
+  return since == null ? null : since + IDLE_MS
+}
+
+export function resetIdleTime() {
+  Storage.remove(IDLE_KEY)
+}
+
+/**
+ * Ends the activity when nothing has played for 5 minutes; `np` is null when nothing plays or Sonos does not answer.
+ * No code runs on its own, so this happens at the first call after that time. Returns true if it ended.
+ */
+export async function expireLiveActivity(np: NowPlaying | null): Promise<boolean> {
+  try {
+    if (np && (np.state === "PLAYING" || np.state === "TRANSITIONING")) {
+      resetIdleTime()
+      return false
+    }
+    const ids = await LiveActivity.getAllActivitiesIds()
+    const deadline = idleDeadline()
+    if (ids.length === 0) resetIdleTime()
+    else if (deadline === null) Storage.set(IDLE_KEY, Date.now())
+    else if (Date.now() >= deadline) {
+      for (const id of ids) {
+        const activity = await LiveActivity.from<ActivityState>(id, ACTIVITY_NAME)
+        await activity?.end(toActivityState(np), { dismissTimeInterval: 0 })
+      }
+      resetIdleTime()
+      log.info("Live Activity ended: nothing played for 5 minutes")
+      return true
+    }
+  } catch (e) {
+    log.debug("Ending the idle Live Activity failed", errorMessage(e))
+  }
+  return false
+}
+
 /** Pushes the current state to every running Now Playing activity. Safe to call when none runs. */
 export async function updateLiveActivity(np?: NowPlaying | null) {
   try {
     const ids = await LiveActivity.getAllActivitiesIds()
     if (ids.length === 0) return
-    const state = toActivityState(np === undefined ? await getNowPlaying(undefined, false) : np)
+    const current = np === undefined ? await getNowPlaying(undefined, false) : np
+    if (await expireLiveActivity(current)) return
+    const state = toActivityState(current)
     for (const id of ids) {
       const activity = await LiveActivity.from<ActivityState>(id, ACTIVITY_NAME)
       await activity?.update(state)

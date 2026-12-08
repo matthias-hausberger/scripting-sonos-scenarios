@@ -1,6 +1,6 @@
 import { LiveActivity, Widget } from "scripting"
 import NowPlayingActivity from "../live_activity"
-import { toActivityState } from "./liveactivity"
+import { resetIdleTime, toActivityState } from "./liveactivity"
 import { errorMessage, logger } from "./log"
 import { refreshNowPlaying } from "./nowplaying"
 import { getNowPlaying } from "./play"
@@ -14,6 +14,7 @@ export async function startNowPlayingActivity() {
     throw new Error("Live Activities are turned off for Scripting (iOS Settings → Scripting → Live Activities).")
   }
   const np = await getNowPlaying(undefined, false).catch(() => null)
+  resetIdleTime()
   const started = await NowPlayingActivity().start(toActivityState(np))
   if (!started) throw new Error("iOS did not start the Live Activity.")
 }
