@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url"
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 export const WORKSPACE = process.env.SCRIPTING_WORKSPACE ?? join(ROOT, ".scripting-dev")
-export const SCRIPT_NAME = "Sonos Scenarios"
+/** Its own name on the phone, so it sits next to an installed release. */
+export const SCRIPT_NAME = "[DEV] Sonos Scenarios"
 export const PORT = process.env.SCRIPTING_PORT ?? "4400"
 export const CLI = join(ROOT, "node_modules", ".bin", "scripting-cli")
 
@@ -25,11 +26,14 @@ export function syncApp() {
   copyDts()
 }
 
-/** script.json is App-managed: after the first write, only the share sheet input types follow the repo. */
+/** script.json is App-managed: after the first write (under the dev name), only the share sheet input types follow the repo. */
 function syncManifest() {
   const source = join(ROOT, "app", "script.json")
   const dest = join(target, "script.json")
-  if (!existsSync(dest)) return copyFileSync(source, dest)
+  if (!existsSync(dest)) {
+    const manifest = JSON.parse(readFileSync(source, "utf8"))
+    return writeFileSync(dest, `${JSON.stringify({ ...manifest, name: SCRIPT_NAME }, null, 2)}\n`)
+  }
   const { intentInputTypes } = JSON.parse(readFileSync(source, "utf8"))
   const current = JSON.parse(readFileSync(dest, "utf8"))
   if (JSON.stringify(current.intentInputTypes) === JSON.stringify(intentInputTypes)) return

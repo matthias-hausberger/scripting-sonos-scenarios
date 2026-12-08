@@ -5,9 +5,9 @@
     "dev": "node scripts/dev.mjs",
     "sync": "node scripts/dev.mjs --sync-only",
     "cli": "node scripts/cli.mjs",
-    "phone:create": "node scripts/cli.mjs scripts create \"Sonos Scenarios\"",
-    "phone:attach": "node scripts/cli.mjs scripts attach \"Sonos Scenarios\"",
-    "phone:run": "node scripts/cli.mjs run \"Sonos Scenarios\" --stream",
+    "phone:create": "node scripts/cli.mjs scripts create \"[DEV] Sonos Scenarios\"",
+    "phone:attach": "node scripts/cli.mjs scripts attach \"[DEV] Sonos Scenarios\"",
+    "phone:run": "node scripts/cli.mjs run \"[DEV] Sonos Scenarios\" --stream",
     "phone:status": "node scripts/cli.mjs status",
     "typecheck": "tsc -p .",
     "package": "sh scripts/package.sh"
