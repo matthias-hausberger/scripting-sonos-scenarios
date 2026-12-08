@@ -44,7 +44,7 @@ function Guide() {
           lines={[
             "Edit a scenario → Add step → Play, then set the action to Magic. Choose speakers and music (always the same, or by time of day).",
             "Create iOS Shortcut for the scenario and use it with NFC, Siri or the Home Screen.",
-            "To play a copied link instead, add \"media\" with a variable to the config in your Shortcut. An empty value is ignored.",
+            "To always play a copied link, add \"playNow\" with a variable to the config in your Shortcut. When it is empty, magic works as usual.",
           ]}
         />
       </Section>

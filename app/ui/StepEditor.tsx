@@ -227,7 +227,7 @@ function MagicForm({ step: st, onChange }: { step: PlayStep; onChange: (s: PlayS
       </Section>
       <Section
         header={<Text>Music</Text>}
-        footer={<Text>{st.bySchedule ? "Each item applies from its time until the next one. Before the first time of the day, the latest one applies." : "Always this playlist, album or song."} A Shortcut can pass a Spotify link as “media” to play that instead.</Text>}
+        footer={<Text>{st.bySchedule ? "Each item applies from its time until the next one. Before the first time of the day, the latest one applies." : "Always this playlist, album or song."} A Shortcut can pass a Spotify link as “playNow” to start that in any case.</Text>}
       >
         <Picker
           title="Music"
@@ -362,7 +362,7 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
         {startsMusic(st) ? (
           <Section
             header={<Text>What</Text>}
-            footer={<Text>{st.keepCurrent ? "Continues what the speakers have. The item is only played when there is nothing to continue." : "Switches to this item, whatever played before."}</Text>}
+            footer={<Text>{st.keepCurrent ? "Continues what the speakers have. The item is only played when there is nothing to continue." : "Switches to this item, whatever played before. A song is played within the current queue, which continues afterwards."}</Text>}
           >
             <Picker title="Music" pickerStyle="segmented" value={st.keepCurrent ? "current" : "item"} onChanged={(v: string) => setStep({ ...st, keepCurrent: v === "current" })}>
               <Text tag="item">Play an item</Text>

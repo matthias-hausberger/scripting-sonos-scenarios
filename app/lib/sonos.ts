@@ -295,13 +295,14 @@ export const setAVTransportURI = (ip: string, uri: string, metadata = "") =>
 
 export const removeAllTracksFromQueue = (ip: string) => soap(ip, "AVTransport", "RemoveAllTracksFromQueue", [["InstanceID", 0]])
 
-export async function addURIToQueue(ip: string, uri: string, metadata: string): Promise<{ first: number; added: number }> {
+/** Appends to the queue, or with `at` inserts before that track number. */
+export async function addURIToQueue(ip: string, uri: string, metadata: string, at = 0): Promise<{ first: number; added: number }> {
   const xml = await soap(ip, "AVTransport", "AddURIToQueue", [
     ["InstanceID", 0],
     ["EnqueuedURI", uri],
     ["EnqueuedURIMetaData", metadata],
-    ["DesiredFirstTrackNumberEnqueued", 0],
-    ["EnqueueAsNext", 0],
+    ["DesiredFirstTrackNumberEnqueued", at],
+    ["EnqueueAsNext", at ? 1 : 0],
   ], 20)
   return { first: Number(tagText(xml, "FirstTrackNumberEnqueued") ?? 0), added: Number(tagText(xml, "NumTracksAdded") ?? 0) }
 }
@@ -544,6 +545,16 @@ export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: stri
       log.debug("Seek to track 1 failed (ignored)", errorMessage(e))
     }
   }
+  await play(ip)
+}
+
+/** Inserts `uri` after the current track and jumps to it; the rest of the queue follows. */
+export async function playNextInQueue(coordinator: SonosSpeaker, uri: string, metadata: string) {
+  const ip = coordinator.ip
+  const current = Number((await getPositionInfo(ip)).track) || 0
+  const added = await addURIToQueue(ip, uri, metadata, current + 1)
+  if (added.added === 0) throw new SonosError("Sonos queued no tracks (this Spotify account cannot access the item)")
+  await seekTrack(ip, added.first)
   await play(ip)
 }
 

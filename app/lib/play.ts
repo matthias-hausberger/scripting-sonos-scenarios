@@ -1,5 +1,5 @@
 import { cacheCover } from "./cover"
-import { entryAt, magicStep, musicAt, playStep, playSteps, startsMusic, withMedia } from "./steps"
+import { entryAt, magicStep, musicAt, playStep, playSteps, startsMusic, startingMedia } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
@@ -46,6 +46,8 @@ export interface PlayOptions {
   pauseOthers?: boolean
   /** Take speakers that were not chosen out of the group. */
   exact?: boolean
+  /** Something picked for this run: a playing group of a chosen speaker gets it as a whole, otherwise exactly the chosen speakers. */
+  requested?: boolean
   /** Continue what the speakers have; `media` is only played when there is nothing to continue. */
   keepCurrent?: boolean
   /** Debug override. Normally the local Sonos queue is used, with Spotify Connect as optional fallback. */
@@ -87,6 +89,16 @@ function continueLeaderFirst(speakers: SpeakerVolume[], topology: SonosSpeaker[]
   return [lead, ...speakers.filter((m) => m !== lead)]
 }
 
+/**
+ * The playing group that new music goes to, preferring the one used last. With `requested` any group with a chosen
+ * speaker, otherwise only one a chosen speaker leads.
+ */
+async function liveGroup(speakers: SpeakerVolume[], topology: SonosSpeaker[], requested: boolean): Promise<Group | undefined> {
+  const chosen = (uuid: string) => speakers.some((m) => m.uuid === uuid)
+  const live = (await playingGroups(topology)).filter((g) => (requested ? g.members.some((m) => chosen(m.uuid)) : chosen(g.coordinator.uuid)))
+  return live.find((g) => g.coordinator.uuid === getState().lastCoordinator) ?? live[0]
+}
+
 /** Groups the speakers, sets their volumes and starts playing. The first speaker leads the group. Throws with a readable message on failure. */
 export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef | undefined, opts: PlayOptions = {}): Promise<string> {
   const started = Date.now()
@@ -100,11 +112,21 @@ export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef 
   const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
 
   if (opts.keepCurrent) speakers = continueLeaderFirst(speakers, topology)
+  const song = media?.kind === "track" && !opts.strategy
+  const live = !opts.keepCurrent && (opts.requested || song) ? await liveGroup(speakers, topology, !!opts.requested) : undefined
+  if (live) {
+    // Its leader stays in front, which keeps the group's queue.
+    const members = opts.requested ? leaderFirst(live) : [{ uuid: live.coordinator.uuid, volume: null }]
+    const picked = (uuid: string) => speakers.find((m) => m.uuid === uuid)
+    speakers = [...members.map((m) => picked(m.uuid) ?? m), ...speakers.filter((m) => !members.some((x) => x.uuid === m.uuid))]
+  }
+  // Radio, TV and Spotify Connect have no queue a song could be put into.
+  const intoQueue = !!live && song && (await sonos.getMediaInfo(live.coordinator.ip)).uri.startsWith("x-rincon-queue:")
   const uuids = speakers.map((m) => m.uuid)
 
   opts.onStatus?.("Grouping speakers…")
   // Continuing on speakers that already belong to one group leaves that group as it is, whoever leads it.
-  const exclusive = pauseOthers || !!opts.exact
+  const exclusive = pauseOthers || !!opts.exact || !!opts.requested
   const groups = uniqueGroups(topology, uuids)
   const asIs = opts.keepCurrent && !exclusive && groups.length === 1 && uuids.every((u) => groups[0].members.some((m) => m.uuid === u))
   const coordinator = asIs ? groups[0].coordinator : await sonos.prepareGroup(topology, uuids, exclusive)
@@ -136,7 +158,7 @@ export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef 
   const continued = !!opts.keepCurrent && (await resume(coordinator))
   if (!continued) {
     if (!media) throw new Error(`Nothing to continue on ${coordinator.name}. Choose something to play.`)
-    await startMedia(coordinator, media, shuffle, loop, opts)
+    await startMedia(coordinator, media, shuffle, loop, opts, intoQueue)
     markPlayed(media)
   }
   setLastPaused([])
@@ -152,10 +174,10 @@ export async function playOnSpeakers(speakers: SpeakerVolume[], media: MediaRef 
   return msg
 }
 
-async function startMedia(coordinator: SonosSpeaker, media: MediaRef, shuffle: boolean, loop: boolean, opts: PlayOptions) {
+async function startMedia(coordinator: SonosSpeaker, media: MediaRef, shuffle: boolean, loop: boolean, opts: PlayOptions, intoQueue: boolean) {
   if (opts.strategy === "spotify-connect") return playViaConnect(coordinator, media, shuffle, loop)
   try {
-    await playViaQueue(coordinator, media, shuffle, loop)
+    await playViaQueue(coordinator, media, shuffle, loop, intoQueue)
   } catch (e) {
     if (opts.strategy || !getState().settings.spotifyConnectFallback || !spotify.isConnected()) throw e
     log.warn("Local queue failed, falling back to Spotify Connect", errorMessage(e))
@@ -460,8 +482,9 @@ async function mediaFromCommand(link: unknown): Promise<MediaRef> {
   return media
 }
 
-/** An empty "media" counts as not given, so a Shortcut can pass a variable that may be empty. */
-const hasMedia = (cmd: Record<string, any>) => cmd.media !== undefined && String(cmd.media).trim() !== ""
+/** An empty link counts as not given, so a Shortcut can pass a variable that may be empty. */
+const hasLink = (value: unknown) => value !== undefined && String(value).trim() !== ""
+const hasMedia = (cmd: Record<string, any>) => hasLink(cmd.media)
 
 /**
  * {"speakers":[…]} with "media", or "schedule":[{"from":6,"media":…,"shuffle":…,"loop":…}] by hour; "media" wins. "join" is on and
@@ -568,14 +591,15 @@ export async function accountCandidates(coordinator: SonosSpeaker, media: MediaR
 }
 
 /** Plays via the Sonos queue; when an account cannot play the item, the next linked account is tried. */
-async function playViaQueue(coordinator: SonosSpeaker, media: MediaRef, shuffle: boolean, loop: boolean) {
+async function playViaQueue(coordinator: SonosSpeaker, media: MediaRef, shuffle: boolean, loop: boolean, intoQueue: boolean) {
   const candidates = await accountCandidates(coordinator, media)
   let firstError: unknown
   for (const acc of candidates) {
     try {
       const item = sonos.spotifyQueueItem(media.uri, media.name, acc)
       log.debug(`Queue item (account ${acc.sn})`, item)
-      await sonos.playContainerViaQueue(coordinator, item.uri, item.metadata, shuffle, loop)
+      if (intoQueue) await sonos.playNextInQueue(coordinator, item.uri, item.metadata)
+      else await sonos.playContainerViaQueue(coordinator, item.uri, item.metadata, shuffle, loop)
       const saved = getState().library.find((m) => m.uri === media.uri)
       if (saved && saved.account !== acc.sn) saveMedia({ ...saved, account: acc.sn })
       return
@@ -787,6 +811,9 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   }
   log.info("Command", cmd)
 
+  // "playNow" is a link that is started in any case: magic and toggle do not pause for it.
+  const playNow = hasLink(cmd.playNow)
+  if (playNow) cmd = { ...cmd, media: cmd.playNow, keepCurrent: false }
   let action = String(cmd.action ?? (cmd.id || cmd.scenario || cmd.media ? "play" : "list")).toLowerCase()
   if (action === "list") {
     const list = s.scenarios.map((sc) => ({ id: sc.id, name: sc.name }))
@@ -799,27 +826,29 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   if (action === "magic") {
     if (!cmd.id && !cmd.scenario) {
       const step = await magicStepFromCommand(cmd)
-      return { ok: true, message: await runStep(step, { allowScan: cmd.allowScan !== false }), played: true }
+      const message = await runStep(playNow ? { ...step, action: "play" } : step, { allowScan: cmd.allowScan !== false, requested: playNow })
+      return { ok: true, message, played: true }
     }
     action = "play"
   }
   const adHoc = !cmd.id && !cmd.scenario && (cmd.speakers !== undefined || cmd.on !== undefined || cmd.media !== undefined)
   if (adHoc && ["play", "pause", "stop", "toggle"].includes(action)) {
-    const step = await playStepFromCommand(cmd, action === "stop" ? "pause" : (action as PlayStep["action"]))
-    const message = await runStep(step, { allowScan: cmd.allowScan !== false, exact: step.where === "speakers" && !step.keepCurrent })
+    const step = await playStepFromCommand(cmd, action === "stop" ? "pause" : playNow && action === "toggle" ? "play" : (action as PlayStep["action"]))
+    const requested = step.action === "play" && !!step.media && !step.keepCurrent
+    const message = await runStep(step, { allowScan: cmd.allowScan !== false, requested })
     return { ok: true, message, played: startsMusic(step) }
   }
   if (action === "play") {
     const scenario = lookupScenario(cmd)
     if (!scenario) return { ok: false, message: `No scenario with id “${cmd.id ?? cmd.scenario}”. Available: ${s.scenarios.map((sc) => `${sc.name} (${sc.id})`).join(", ") || "none"}` }
-    let chosen = scenario
+    // Overrides first: they depend on the step still being magic.
+    let chosen = { ...scenario, steps: scenario.steps.map((st) => (st.type === "play" ? overridden(st, cmd) : st)) }
     if (hasMedia(cmd)) {
       if (!playSteps(scenario).some(startsMusic)) return { ok: false, message: `Scenario “${scenario.name}” has no step that plays` }
-      chosen = withMedia(scenario, await mediaFromCommand(cmd.media))
+      chosen = startingMedia(chosen, await mediaFromCommand(cmd.media))
     }
-    const steps = chosen.steps.map((st) => (st.type === "play" ? overridden(st, cmd) : st))
-    const message = await playScenario({ ...chosen, steps }, { allowScan: cmd.allowScan !== false })
-    return { ok: true, message, played: steps.some((st) => st.type === "play" && startsMusic(st)) }
+    const message = await playScenario(chosen, { allowScan: cmd.allowScan !== false, requested: hasMedia(cmd) })
+    return { ok: true, message, played: chosen.steps.some((st) => st.type === "play" && startsMusic(st)) }
   }
   if (action === "join" || action === "leave" || action === "volume") {
     const message = await runStep(stepFromCommand({ ...cmd, action }), { allowScan: cmd.allowScan !== false })

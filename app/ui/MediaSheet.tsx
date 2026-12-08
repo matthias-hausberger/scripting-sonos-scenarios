@@ -66,7 +66,7 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
         <BusyRow text={busy} />
       </Section>
 
-      <Section footer={<Text>Plays on exactly these speakers, the first one leads. A number after a name is the volume it gets.</Text>}>
+      <Section footer={<Text>{`If one of these speakers is playing, its whole group gets this, otherwise only these speakers. A number after a name is the volume it gets.${media.kind === "track" ? " A song is slipped into the playing queue, which continues afterwards." : ""}`}</Text>}>
         <Toggle title="Shuffle" value={shuffle} onChanged={setShuffle} />
         <Toggle title="Loop" value={loop} onChanged={setLoop} />
         <Button disabled={loading} action={pick}>
@@ -91,7 +91,7 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
             // Keeps the row from jumping to another group once the playing state changes.
             setChosen(target)
             await run("Play", async (status) => {
-              show(await playOnSpeakers(target, media, { shuffle, loop, exact: true, onStatus: status }))
+              show(await playOnSpeakers(target, media, { shuffle, loop, requested: true, onStatus: status }))
               afterPlay()
               loadPlaying()
             })
@@ -100,9 +100,9 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
       </Section>
 
       {playable.length ? (
-        <Section header={<Text>Play with scenario</Text>} footer={<Text>Runs the scenario with this item. Speakers, volumes, shuffle and loop come from the scenario, which stays unchanged.</Text>}>
+        <Section header={<Text>Play with scenario</Text>} footer={<Text>Runs the scenario with this item; a playing group of its speakers gets it as a whole. Speakers, volumes, shuffle and loop come from the scenario, which stays unchanged.</Text>}>
           {playable.map((sc) => (
-            <Button key={sc.id} action={() => runScenario(startingMedia(sc, media), run, show)}>
+            <Button key={sc.id} action={() => runScenario(startingMedia(sc, media), run, show, true)}>
               <HStack>
                 <VStack alignment="leading">
                   <Text foregroundStyle="label">{sc.name}</Text>
