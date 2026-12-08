@@ -17,12 +17,9 @@ export interface ActivityState {
   coordinatorUuid: string
 }
 
-/** One number, or the range when the speakers of the group differ. */
+/** The average of the group's speakers. */
 export function volumeSummary(np: NowPlaying): string {
-  const volumes = np.members.map((m) => m.volume)
-  const low = Math.min(...volumes)
-  const high = Math.max(...volumes)
-  return low === high ? String(low) : `${low}–${high}`
+  return String(Math.round(np.members.reduce((sum, m) => sum + m.volume, 0) / Math.max(1, np.members.length)))
 }
 
 export function toActivityState(np: NowPlaying | null): ActivityState {

@@ -1,7 +1,7 @@
 import { Widget, useEffect, useState } from "scripting"
 import { updateLiveActivity } from "./liveactivity"
 import { errorMessage, logger } from "./log"
-import { adjustVolume, listNowPlaying, togglePlayPause } from "./play"
+import { listNowPlaying, togglePlayPause } from "./play"
 import * as sonos from "./sonos"
 import { getState } from "./store"
 import { NowPlaying } from "./types"
@@ -17,6 +17,20 @@ export function cacheNowPlaying(np: NowPlaying | null) {
 
 export function readCachedNowPlaying(): { np: NowPlaying | null; at: number } | null {
   return Storage.get<{ np: NowPlaying | null; at: number }>(CACHE_KEY)
+}
+
+const EXPANDED_KEY = "v2.expandedGroup"
+
+/** Includes the speakers, so a changed group is shown collapsed again. */
+const groupKey = (np: NowPlaying) => `${np.coordinatorUuid}|${np.members.map((m) => m.uuid).sort().join(",")}`
+
+/** Whether the widget lists the speakers of this group one by one. */
+export function isExpanded(np: NowPlaying): boolean {
+  return Storage.get<string>(EXPANDED_KEY) === groupKey(np)
+}
+
+export function toggleExpanded(np: NowPlaying) {
+  Storage.set(EXPANDED_KEY, isExpanded(np) ? "" : groupKey(np))
 }
 
 const LAST_RUN_KEY = "v2.lastWidgetRun"
@@ -35,6 +49,7 @@ export function recentWidgetRun(): { id: string; ok: boolean } | null {
 
 /** What the buttons of one group have asked for and Sonos has not confirmed yet. */
 interface Pending {
+  id: string
   /** State before the first of these presses. */
   base: NowPlaying
   volumes: Record<string, number>
@@ -52,10 +67,12 @@ export type Change = { toggle: true } | { volume: number; member?: string }
 const PENDING_KEY = "v2.pending"
 /** A script that was killed mid-way must not leave its guess on screen. */
 const PENDING_MS = 15000
+const CONTROL_TIMEOUT = 2
 
 /** Grows with every press and result; a poll that overlaps one is outdated. */
 let revision = 0
 const transportQueue: Record<string, Promise<void>> = {}
+const volumeQueue = new Map<string, Promise<number>>()
 
 function allPending(): Record<string, Pending> {
   const all = Storage.get<Record<string, Pending>>(PENDING_KEY) ?? {}
@@ -99,24 +116,46 @@ export function forgetPendingVolumes(uuid: string) {
 }
 
 /** Sends play or pause until Sonos has what was asked for last, so quick presses cannot overtake each other. */
-async function sendTransport(uuid: string) {
+async function sendTransport(uuid: string, id: string) {
   for (;;) {
     const p = allPending()[uuid]
-    if (!p || p.playing === undefined || p.playing === p.sent) return
+    if (!p || p.id !== id || p.playing === undefined || p.playing === p.sent) return
     const want = p.playing
-    await togglePlayPause({ ...p.base, state: want ? "PAUSED_PLAYBACK" : "PLAYING" })
+    await togglePlayPause({ ...p.base, state: want ? "PAUSED_PLAYBACK" : "PLAYING" }, CONTROL_TIMEOUT)
     const now = allPending()[uuid]
-    if (!now) return
+    if (!now || now.id !== id) return
     writePending(uuid, { ...now, sent: want })
   }
 }
 
+/** Send every delta, in order when presses overlap in the same script runtime. */
+async function sendVolume(member: NowPlaying["members"][number], delta: number): Promise<number> {
+  async function send() {
+    try {
+      return await sonos.changeVolume(member.ip, delta, CONTROL_TIMEOUT)
+    } catch (e) {
+      log.warn("Volume change failed", errorMessage(e))
+      return sonos.getVolume(member.ip, CONTROL_TIMEOUT).catch(() => member.volume)
+    }
+  }
+  const previous = volumeQueue.get(member.uuid)
+  const result = previous ? previous.then(send) : send()
+  volumeQueue.set(member.uuid, result)
+  try {
+    return await result
+  } finally {
+    if (volumeQueue.get(member.uuid) === result) volumeQueue.delete(member.uuid)
+  }
+}
+
 /** The real state; what cannot be read stays as it was before the presses. */
-async function readConfirmed(base: NowPlaying): Promise<NowPlaying> {
+async function readConfirmed(base: NowPlaying, done: Pending): Promise<NowPlaying> {
   const ip = base.members.find((m) => m.uuid === base.coordinatorUuid)?.ip ?? base.members[0]?.ip
   const [state, members] = await Promise.all([
-    sonos.getTransportState(ip).catch(() => base.state),
-    Promise.all(base.members.map(async (m) => ({ ...m, volume: await sonos.getVolume(m.ip).catch(() => m.volume) }))),
+    ip && done.playing !== undefined ? sonos.getTransportState(ip, CONTROL_TIMEOUT).catch(() => base.state) : base.state,
+    Promise.all(base.members.map(async (m) => done.seq > 1 && m.uuid in done.volumes
+      ? { ...m, volume: await sonos.getVolume(m.ip, CONTROL_TIMEOUT).catch(() => m.volume) }
+      : m)),
   ])
   return { ...base, state, members }
 }
@@ -127,7 +166,7 @@ async function readConfirmed(base: NowPlaying): Promise<NowPlaying> {
  */
 export async function press(np: NowPlaying, change: Change, show: (np: NowPlaying) => unknown): Promise<NowPlaying | null> {
   const uuid = np.coordinatorUuid
-  const entry: Pending = allPending()[uuid] ?? { base: np, volumes: {}, inflight: 0, seq: 0, at: 0 }
+  const entry: Pending = allPending()[uuid] ?? { id: String(Math.random()), base: np, volumes: {}, inflight: 0, seq: 0, at: 0 }
   const { base } = entry
   const targets = (m: NowPlaying["members"][number]) => "volume" in change && (!change.member || change.member === m.uuid)
   if ("toggle" in change) {
@@ -142,12 +181,16 @@ export async function press(np: NowPlaying, change: Change, show: (np: NowPlayin
   revision++
 
   const shown = Promise.resolve(show(optimistic(base))).catch((e) => log.debug("Showing a press failed", errorMessage(e)))
+  let acknowledged = base
   try {
     if ("toggle" in change) {
-      transportQueue[uuid] = (transportQueue[uuid] ?? Promise.resolve()).catch(() => {}).then(() => sendTransport(uuid))
+      transportQueue[uuid] = (transportQueue[uuid] ?? Promise.resolve()).catch(() => {}).then(() => sendTransport(uuid, entry.id))
       await transportQueue[uuid]
     } else {
-      await adjustVolume({ ...base, members: base.members.filter(targets) }, change.volume)
+      const members = await Promise.all(base.members.map(async (m) => targets(m)
+        ? { ...m, volume: await sendVolume(m, change.volume) }
+        : m))
+      acknowledged = { ...base, members }
     }
   } catch (e) {
     log.warn("Control failed", errorMessage(e))
@@ -155,13 +198,14 @@ export async function press(np: NowPlaying, change: Change, show: (np: NowPlayin
   await shown
 
   const done = allPending()[uuid]
-  if (done) {
-    writePending(uuid, { ...done, inflight: done.inflight - 1 })
-    if (done.inflight > 1) return null
+  if (!done || done.id !== entry.id) return null
+  writePending(uuid, { ...done, inflight: done.inflight - 1 })
+  if (done.inflight > 1) return null
+  const confirmed = done.seq === 1 && "volume" in change ? acknowledged : await readConfirmed(acknowledged, done)
+  const latest = allPending()[uuid]
+  if (!latest || latest.id !== done.id || latest.seq !== done.seq) {
+    return null
   }
-  const confirmed = await readConfirmed(base)
-  // Pressed again while reading: that press reports the result.
-  if (done && allPending()[uuid]?.seq !== done.seq) return null
   writePending(uuid, null)
   revision++
   return confirmed

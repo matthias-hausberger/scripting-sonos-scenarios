@@ -261,14 +261,14 @@ export async function discover(
 
 // ---------------------------------------------------------------- transport & rendering
 
-export const play = (ip: string) => soap(ip, "AVTransport", "Play", [["InstanceID", 0], ["Speed", 1]])
-export const pause = (ip: string) => soap(ip, "AVTransport", "Pause", [["InstanceID", 0]])
-export const stop = (ip: string) => soap(ip, "AVTransport", "Stop", [["InstanceID", 0]])
+export const play = (ip: string, timeout?: number) => soap(ip, "AVTransport", "Play", [["InstanceID", 0], ["Speed", 1]], timeout)
+export const pause = (ip: string, timeout?: number) => soap(ip, "AVTransport", "Pause", [["InstanceID", 0]], timeout)
+export const stop = (ip: string, timeout?: number) => soap(ip, "AVTransport", "Stop", [["InstanceID", 0]], timeout)
 export const next = (ip: string) => soap(ip, "AVTransport", "Next", [["InstanceID", 0]])
 export const previous = (ip: string) => soap(ip, "AVTransport", "Previous", [["InstanceID", 0]])
 
-export async function getTransportState(ip: string): Promise<string> {
-  const xml = await soap(ip, "AVTransport", "GetTransportInfo", [["InstanceID", 0]])
+export async function getTransportState(ip: string, timeout?: number): Promise<string> {
+  const xml = await soap(ip, "AVTransport", "GetTransportInfo", [["InstanceID", 0]], timeout)
   return tagText(xml, "CurrentTransportState") ?? "UNKNOWN"
 }
 
@@ -282,8 +282,8 @@ export async function getMediaInfo(ip: string): Promise<{ uri: string; metadata:
   return { uri: tagText(xml, "CurrentURI") ?? "", metadata: tagText(xml, "CurrentURIMetaData") ?? "" }
 }
 
-export async function getVolume(ip: string): Promise<number> {
-  const xml = await soap(ip, "RenderingControl", "GetVolume", [["InstanceID", 0], ["Channel", "Master"]])
+export async function getVolume(ip: string, timeout?: number): Promise<number> {
+  const xml = await soap(ip, "RenderingControl", "GetVolume", [["InstanceID", 0], ["Channel", "Master"]], timeout)
   return Number(tagText(xml, "CurrentVolume") ?? 0)
 }
 
@@ -570,7 +570,11 @@ export async function getTrackInfo(ip: string): Promise<TrackInfo> {
 }
 
 /** Adds `delta` to a speaker's volume (the speaker keeps it within 0–100) and returns the new value. */
-export async function changeVolume(ip: string, delta: number): Promise<number> {
-  const xml = await soap(ip, "RenderingControl", "SetRelativeVolume", [["InstanceID", 0], ["Channel", "Master"], ["Adjustment", Math.round(delta)]])
-  return Number(tagText(xml, "NewVolume") ?? 0)
+export async function changeVolume(ip: string, delta: number, timeout?: number): Promise<number> {
+  const xml = await soap(ip, "RenderingControl", "SetRelativeVolume", [["InstanceID", 0], ["Channel", "Master"], ["Adjustment", Math.round(delta)]], timeout)
+  const volume = tagText(xml, "NewVolume")
+  if (volume === null || volume.trim() === "" || !Number.isFinite(Number(volume))) {
+    throw new SonosError("SetRelativeVolume returned no valid NewVolume", undefined, xml)
+  }
+  return Number(volume)
 }

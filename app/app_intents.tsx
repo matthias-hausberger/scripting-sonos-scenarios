@@ -1,11 +1,13 @@
 import { AppIntentManager, AppIntentProtocol, Widget } from "scripting"
 import { updateLiveActivity } from "./lib/liveactivity"
-import { Change, cacheNowPlaying, knownNowPlaying, press, saveWidgetRun } from "./lib/nowplaying"
+import { logger } from "./lib/log"
+import { Change, cacheNowPlaying, knownNowPlaying, press, saveWidgetRun, toggleExpanded } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying, handleCommand } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init } from "./lib/store"
 
 type Target = { uuid?: string }
+const widgetLog = logger("widget")
 
 /** `uuid` is the group the button was drawn for, so a press never touches another group. */
 async function command(action: string, uuid?: string) {
@@ -16,18 +18,26 @@ async function command(action: string, uuid?: string) {
   await updateLiveActivity(np)
 }
 
-/** Volume and play/pause: the widget and the Live Activity show the result before Sonos has answered. */
-async function pressButton(change: Change, uuid?: string) {
+/** Handles relative volume and playback changes from the widget or Live Activity. */
+async function pressButton(change: Change, uuid?: string, fromWidget = false) {
+  const started = Date.now()
   init(spotify.isConnected())
+  if (fromWidget) widgetLog.debug("Button received", { uuid, ...change })
   const np = (uuid ? knownNowPlaying(uuid) : null) ?? (await getNowPlaying(uuid, false).catch(() => null))
-  if (!np) return
+  if (!np || (uuid && np.coordinatorUuid !== uuid)) {
+    if (fromWidget) widgetLog.debug("Button group unavailable", { uuid, elapsedMs: Date.now() - started })
+    return
+  }
   const confirmed = await press(np, change, (next) => {
+    if (fromWidget) return
     Widget.reloadAll()
     return updateLiveActivity(next)
   })
   if (!confirmed) return
   cacheNowPlaying(confirmed)
+  // Refresh the Scripting widget after the confirmed snapshot is available.
   Widget.reloadAll()
+  if (fromWidget) widgetLog.debug("Refresh requested", { uuid, elapsedMs: Date.now() - started })
   await updateLiveActivity(confirmed)
 }
 
@@ -80,7 +90,7 @@ async function widgetCommand(input: Record<string, unknown>) {
 export const WidgetToggleIntent = AppIntentManager.register({
   name: "SonosWidgetToggleIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ uuid }: Target) => pressButton({ toggle: true }, uuid),
+  perform: async ({ uuid }: Target) => pressButton({ toggle: true }, uuid, true),
 })
 
 export const WidgetPreviousIntent = AppIntentManager.register({
@@ -98,13 +108,33 @@ export const WidgetNextIntent = AppIntentManager.register({
 export const WidgetVolumeUpIntent = AppIntentManager.register({
   name: "SonosWidgetVolumeUpIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: VOLUME_STEP }, uuid),
+  perform: async ({ uuid }: Target) => pressButton({ volume: VOLUME_STEP }, uuid, true),
 })
 
 export const WidgetVolumeDownIntent = AppIntentManager.register({
   name: "SonosWidgetVolumeDownIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: -VOLUME_STEP }, uuid),
+  perform: async ({ uuid }: Target) => pressButton({ volume: -VOLUME_STEP }, uuid, true),
+})
+
+export const WidgetExpandIntent = AppIntentManager.register({
+  name: "SonosWidgetExpandIntent",
+  protocol: AppIntentProtocol.AppIntent,
+  perform: async ({ uuid }: { uuid: string }) => {
+    init(spotify.isConnected())
+    const np = knownNowPlaying(uuid) ?? (await getNowPlaying(uuid, false).catch(() => null))
+    if (np?.coordinatorUuid === uuid) {
+      toggleExpanded(np)
+      cacheNowPlaying(np)
+      Widget.reloadAll()
+    }
+  },
+})
+
+export const WidgetSpeakerVolumeIntent = AppIntentManager.register({
+  name: "SonosWidgetSpeakerVolumeIntent",
+  protocol: AppIntentProtocol.AppIntent,
+  perform: async ({ uuid, member, delta }: { uuid: string; member: string; delta: number }) => pressButton({ volume: delta, member }, uuid, true),
 })
 
 export const WidgetPlayScenarioIntent = AppIntentManager.register({

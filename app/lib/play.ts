@@ -55,12 +55,12 @@ export interface PlayOptions {
 }
 
 /** Pauses a group's leader. Radio streams cannot pause, they are stopped. */
-async function halt(ip: string) {
+async function halt(ip: string, timeout?: number) {
   try {
-    await sonos.pause(ip)
+    await sonos.pause(ip, timeout)
   } catch (e) {
     if ((e as sonos.SonosError).code !== "701") throw e
-    await sonos.stop(ip)
+    await sonos.stop(ip, timeout)
   }
 }
 
@@ -600,13 +600,13 @@ export async function adjustVolume(np: NowPlaying, delta: number): Promise<NowPl
   return { ...np, members }
 }
 
-export async function togglePlayPause(np: NowPlaying): Promise<void> {
+export async function togglePlayPause(np: NowPlaying, timeout?: number): Promise<void> {
   const ip = np.members.find((m) => m.uuid === np.coordinatorUuid)?.ip ?? np.members[0]?.ip
   if (!ip) return
   if (np.state === "PLAYING" || np.state === "TRANSITIONING") {
-    await halt(ip)
+    await halt(ip, timeout)
     setLastPaused([np.coordinatorUuid])
-  } else await sonos.play(ip)
+  } else await sonos.play(ip, timeout)
 }
 
 export async function skipPrevious(np: NowPlaying): Promise<void> {
