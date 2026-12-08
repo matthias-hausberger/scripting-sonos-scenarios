@@ -1,4 +1,4 @@
-import { LiveActivity } from "scripting"
+import { LiveActivity, Script } from "scripting"
 import { errorMessage, logger } from "./log"
 import { getNowPlaying } from "./play"
 import { NowPlaying } from "./types"
@@ -15,6 +15,11 @@ export interface ActivityState {
   volume?: string
   /** Group the buttons act on; empty when nothing was playing. */
   coordinatorUuid: string
+}
+
+/** Run URL for taps outside the buttons: opens the app on Now Playing of this group. */
+export function nowPlayingURL(uuid?: string): string {
+  return Script.createRunSingleURLScheme(Script.name, { open: "nowplaying", group: uuid ?? "" })
 }
 
 /** The average of the group's speakers. */

@@ -9,7 +9,7 @@ import {
   WidgetVolumeDownIntent,
   WidgetVolumeUpIntent,
 } from "./app_intents"
-import { volumeSummary } from "./lib/liveactivity"
+import { nowPlayingURL, volumeSummary } from "./lib/liveactivity"
 import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying, recentWidgetRun } from "./lib/nowplaying"
 import { VOLUME_STEP, getNowPlaying } from "./lib/play"
 import * as spotify from "./lib/spotify"
@@ -242,7 +242,7 @@ async function run() {
       )
     }
   }
-  Widget.present(content, reload)
+  Widget.present(<VStack widgetURL={nowPlayingURL(np?.coordinatorUuid)}>{content}</VStack>, reload)
   Script.exit()
 }
 

@@ -1,4 +1,4 @@
-import { Button, HStack, Image, List, Menu, Navigation, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, Script, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
 import { VOLUME_STEP, runStep, skipNext, skipPrevious } from "../lib/play"
 import { useStore } from "../lib/store"
 import { Change, emit, forgetPendingVolumes, holdPolling, press, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
@@ -48,9 +48,26 @@ function useTransport() {
   }
 }
 
+/** How long a start from the widget or Live Activity waits for the speakers before staying on Home. */
+const OPEN_WAIT_MS = 10000
+const startedAt = Date.now()
+let openRequested = Script.queryParameters?.open === "nowplaying"
+
+/** Opens the sheet once when the widget or Live Activity started the app. */
+function useOpenFromURL(groups: NowPlaying[]) {
+  useEffect(() => {
+    if (!openRequested || groups.length === 0) return
+    openRequested = false
+    if (Date.now() - startedAt > OPEN_WAIT_MS) return
+    const np = groups.find((g) => g.coordinatorUuid === Script.queryParameters.group) ?? groups[0]
+    presentSheet(<NowPlayingSheet uuid={np.coordinatorUuid} />)
+  }, [groups.length])
+}
+
 /** “Now playing” block at the end of the Home tab, one card per group; nothing is shown while nothing plays. */
 export function NowPlayingSection() {
   const groups = useNowPlaying()
+  useOpenFromURL(groups)
   if (groups.length === 0) return null
   return (
     <VStack alignment="leading" spacing={10}>
