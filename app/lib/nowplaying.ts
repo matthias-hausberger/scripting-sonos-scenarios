@@ -21,16 +21,13 @@ export function readCachedNowPlaying(): { np: NowPlaying | null; at: number } | 
 
 const EXPANDED_KEY = "v2.expandedGroup"
 
-/** Includes the speakers, so a changed group is shown collapsed again. */
-const groupKey = (np: NowPlaying) => `${np.coordinatorUuid}|${np.members.map((m) => m.uuid).sort().join(",")}`
-
 /** Whether the widget lists the speakers of this group one by one. */
 export function isExpanded(np: NowPlaying): boolean {
-  return Storage.get<string>(EXPANDED_KEY) === groupKey(np)
+  return Storage.get<string>(EXPANDED_KEY) === np.coordinatorUuid
 }
 
 export function toggleExpanded(np: NowPlaying) {
-  Storage.set(EXPANDED_KEY, isExpanded(np) ? "" : groupKey(np))
+  Storage.set(EXPANDED_KEY, isExpanded(np) ? "" : np.coordinatorUuid)
 }
 
 const LAST_RUN_KEY = "v2.lastWidgetRun"

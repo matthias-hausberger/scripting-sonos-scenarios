@@ -1,6 +1,7 @@
 import { cacheCover } from "./cover"
 import { entryAt, magicStep, musicAt, playStep, playSteps, startsMusic, startingMedia } from "./steps"
 import { errorMessage, logger } from "./log"
+import { enqueue } from "./queue"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
 import { findScenario, getState, markPlayed, markScenarioRun, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
@@ -186,8 +187,19 @@ async function startMedia(coordinator: SonosSpeaker, media: MediaRef, shuffle: b
   }
 }
 
-/** Runs the steps of a scenario in order and returns what happened. Stops at the first step that fails. */
-export async function playScenario(scenario: Scenario, opts: PlayOptions = {}): Promise<string> {
+/**
+ * Queues the scenario behind running ones and returns what happened, or null when it was ignored because the same
+ * one is already queued, running or just finished.
+ */
+export async function playScenario(scenario: Scenario, opts: PlayOptions = {}): Promise<string | null> {
+  // The steps are part of the key: the same scenario with other music or speakers is a different request.
+  const key = `${scenario.id}|${JSON.stringify(scenario.steps)}`
+  const run = await enqueue(key, () => runScenarioSteps(scenario, opts), () => opts.onStatus?.("Waiting for another scenario…"))
+  return run ? run.result : null
+}
+
+/** Runs the steps of a scenario in order. Stops at the first step that fails. */
+async function runScenarioSteps(scenario: Scenario, opts: PlayOptions): Promise<string> {
   if (scenario.steps.length === 0) throw new Error(`Scenario “${scenario.name}” has no steps`)
   const messages: string[] = []
   for (const [i, step] of scenario.steps.entries()) {
@@ -604,6 +616,8 @@ async function playViaQueue(coordinator: SonosSpeaker, media: MediaRef, shuffle:
       if (saved && saved.account !== acc.sn) saveMedia({ ...saved, account: acc.sn })
       return
     } catch (e) {
+      // Another account does not help when the speaker does not answer.
+      if ((e as sonos.SonosError).code === sonos.NETWORK_ERROR) throw e
       firstError ??= e
       log.warn(`Spotify account ${acc.sn} could not play “${media.name}”`, errorMessage(e))
     }
@@ -786,7 +800,7 @@ function lookupScenario(cmd: Record<string, any>) {
 }
 
 /** Handles the input a Shortcut passes: a scenario id, "list", or a JSON command. */
-export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown; played?: boolean }> {
+export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown; played?: boolean; skipped?: boolean }> {
   const s = getState()
   let cmd: Record<string, any>
   if (typeof input === "string") {
@@ -848,6 +862,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
       chosen = startingMedia(chosen, await mediaFromCommand(cmd.media))
     }
     const message = await playScenario(chosen, { allowScan: cmd.allowScan !== false, requested: hasMedia(cmd) })
+    if (message === null) return { ok: true, message: `“${scenario.name}” is already running`, skipped: true }
     return { ok: true, message, played: chosen.steps.some((st) => st.type === "play" && startsMusic(st)) }
   }
   if (action === "join" || action === "leave" || action === "volume") {

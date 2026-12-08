@@ -76,6 +76,14 @@ export function exportLog(): string {
   return entries.map(formatEntry).join("\n\n")
 }
 
+/** Writes the log as a text file in the temp directory and returns its path. */
+export async function saveLogFile(): Promise<string> {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
+  const path = `${FileManager.temporaryDirectory}/Sonos-Scenarios-Log-${stamp}.txt`
+  await FileManager.writeAsString(path, exportLog())
+  return path
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === "string") return error

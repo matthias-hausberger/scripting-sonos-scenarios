@@ -1,5 +1,5 @@
 import { Button, HStack, List, NavigationLink, Picker, Script, Section, Spacer, Text, TextField, Toggle, VStack, useState } from "scripting"
-import { clearLog, errorMessage, exportLog, formatEntry, getLog, logger } from "../lib/log"
+import { clearLog, errorMessage, exportLog, formatEntry, getLog, logger, saveLogFile } from "../lib/log"
 import { knownIps } from "../lib/play"
 import * as sonos from "../lib/sonos"
 import * as spotify from "../lib/spotify"
@@ -41,7 +41,8 @@ export function DebugScreen() {
         <NavigationLink destination={<SoapConsole />}><Text>Sonos SOAP console</Text></NavigationLink>
         <NavigationLink destination={<SpotifyConsole />}><Text>Spotify API console</Text></NavigationLink>
         <Button title="Copy log" systemImage="doc.on.doc" action={async () => { await copy(exportLog()); show("Log copied") }} />
-        <Button title="Share log" systemImage="square.and.arrow.up" action={() => ShareSheet.present([exportLog()])} />
+        <Button title="Share log" systemImage="square.and.arrow.up" action={() => run("Share log", async () => { await ShareSheet.present([await saveLogFile()]) })} />
+        <BusyRow text={busy} />
       </Section>
 
       <Section header={<Text>Danger zone</Text>} footer={<Text>Deletes everything this script stored: library, scenarios, speakers, settings and the Spotify login. The app then starts like on the first launch.</Text>}>

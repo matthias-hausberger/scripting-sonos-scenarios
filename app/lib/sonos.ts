@@ -31,6 +31,9 @@ const UPNP_ERRORS: Record<string, string> = {
   "804": "Item not found",
 }
 
+/** `code` of a request the speaker did not answer. */
+export const NETWORK_ERROR = "network"
+
 export class SonosError extends Error {
   constructor(message: string, public code?: string, public body?: string) {
     super(message)
@@ -67,7 +70,7 @@ export async function soap(
     })
   } catch (e) {
     log.warn(`✕ ${ip} ${service}#${action} network error after ${Date.now() - started} ms`, errorMessage(e))
-    throw new SonosError(`${action} on ${ip}: ${errorMessage(e)}`)
+    throw new SonosError(`${action} on ${ip}: ${errorMessage(e)}`, NETWORK_ERROR)
   }
   const text = await res.text()
   if (!res.ok) {

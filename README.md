@@ -96,6 +96,8 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 A **song** started on speakers that are playing from their queue is inserted after the current track and played at once; the queue then continues, with its shuffle and repeat setting unchanged. Otherwise (nothing plays, radio, TV, Spotify Connect, or a scenario’s own song on a speaker that follows a leader not chosen) it replaces the queue.
 
+**One scenario at a time:** scenarios started from the app, widget or Shortcuts run one after another. Starting one that is already waiting or running, or finished less than 5 seconds ago, does nothing.
+
 When you **pick something** (share screen, *Play with scenario*, or a link passed by a Shortcut) and a chosen speaker is playing, its whole group gets it, including speakers you did not choose. Otherwise it plays on exactly the chosen speakers. A scenario run without a link keeps its configured speakers.
 
 Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same screen: shuffle, loop, speakers (the first playing speaker or group is preselected) and play. *Play with scenario* lists the scenarios that play something and runs one with this item (a toggle step starts it). Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
@@ -158,7 +160,6 @@ Both show **where music plays** and how loud, and give you **previous, play/paus
 
 - **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons; the large widget also offers some below the playback buttons. Scenario buttons are sorted by name, and *Visible in Widgets* in the scenario editor (on by default) hides a scenario from them. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. Volume is shown as one number, the average of the group. In the medium and large widget, tapping the title of a group (up to 3 or 5 speakers) lists the speakers with their own volume buttons; the large widget shows them instead of the scenarios, the medium one instead of the playback buttons. Tapping the title again collapses it. After a tap the widget can draw from the recent state without waiting for another Sonos scan. On later refreshes it falls back to the last known state if Sonos does not answer within 4 seconds.
 - **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Live Activity* → *Show when music starts*) or by hand with *Start Live Activity now* below it and is refreshed after each button press.
-- **Apple Watch:** in the Smart Stack the Live Activity shows the group and its volume, with only volume down, play/pause and volume up.
 - **Volume and play/pause** (app, widget, Live Activity) show the requested state while Sonos processes the change, then reconcile with the speakers without an error message. Each volume tap the script receives sends a relative step. iOS controls when it delivers widget actions and redraws the widget.
 - **In the app**, the Now playing block on Home polls Sonos every few seconds while it is open and shows song, cover and per-speaker volume.
 
@@ -172,10 +173,10 @@ Settings → *Help and diagnostics* → *Report a problem* scans the network, th
 
 ## Debug mode
 
-**Debug** on the home screen:
+Debug mode is off on a new installation. **Debug** on the home screen:
 
 - **Run full diagnostics** checks environment and IP, Bonjour support, discovery and topology, the Spotify service id, the Spotify account on Sonos, the Spotify login and Connect devices.
-- **Log**: persistent, up to 600 entries, filterable. In debug mode it includes every raw SOAP and Spotify request and response. *Copy log* / *Share log* for analysis.
+- **Log**: persistent, up to 600 entries, filterable. In debug mode it includes every raw SOAP and Spotify request and response. *Copy log* (as text) / *Share log* (as a .txt file) for analysis.
 - **Sonos SOAP console**: send any UPnP action to any speaker (with examples).
 - **Spotify API console**: send any Web API request.
 - Speaker details show the transport state, volume, track URI and source, and have test controls (play/pause/next/volume, queue dump, join/leave group).
@@ -197,6 +198,7 @@ app/                    the Scripting script (what gets packaged and synced)
   lib/spotify.ts        links, oEmbed, optional PKCE login and Web API
   lib/play.ts           playback, now playing, volume and Shortcut commands
   lib/log.ts            debug log
+  lib/queue.ts          runs one scenario at a time
   ui/                   screens (Home and Scenarios tabs, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
 scripts/dev.mjs         pnpm dev: mirror app/ and run scripting-cli start
 scripts/cli.mjs         pnpm cli <args>: scripting-cli inside the dev workspace

@@ -7,7 +7,7 @@ export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
 
 export function defaultSettings(): Settings {
   return {
-    debug: true,
+    debug: false,
     onboarded: false,
     spotifyRedirectUri: DEFAULT_REDIRECT_URI,
     sonosManualIps: [],

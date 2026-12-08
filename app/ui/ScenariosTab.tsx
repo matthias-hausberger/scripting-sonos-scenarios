@@ -124,7 +124,9 @@ function StatusShortcut() {
 export function runScenario(sc: Scenario, run: ReturnType<typeof useBusy>["run"], show: (text: string) => void, requested = false) {
   HapticFeedback.mediumImpact()
   run(`Run ${sc.name}`, async (status) => {
-    show(await playScenario(sc, { requested, onStatus: status }))
+    const message = await playScenario(sc, { requested, onStatus: status })
+    if (message === null) return show(`“${sc.name}” is already running`)
+    show(message)
     HapticFeedback.notificationSuccess()
     afterPlay()
   })
