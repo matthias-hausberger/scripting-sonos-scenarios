@@ -146,6 +146,8 @@ export interface Scenario {
   updatedAt?: number
   name: string
   steps: Step[]
+  /** Unless false, widgets offer it as a button. */
+  showInWidgets?: boolean
 }
 
 export interface Settings {

@@ -1,4 +1,4 @@
-import { Button, HStack, Image, Script, Spacer, Text, VStack, Widget } from "scripting"
+import { Button, Color, HStack, Image, Script, Spacer, Text, VStack, Widget } from "scripting"
 import {
   WidgetExpandIntent,
   WidgetNextIntent,
@@ -42,6 +42,9 @@ async function loadNowPlaying(): Promise<NowPlaying | null> {
   }
 }
 
+const BACKGROUND = { colors: ["#1F4A37", "#14231F", "#0E1013"] as Color[], startPoint: "topLeading" as const, endPoint: "bottomTrailing" as const }
+const FILL = "rgba(255,255,255,0.12)"
+
 /** A filled button: the whole shape is the touch target and dims while pressed. Without `width` it fills the row. */
 function Control({ icon, intent, width, height = 44, main = false }: { icon: string; intent: any; width?: number; height?: number; main?: boolean }) {
   return (
@@ -51,44 +54,72 @@ function Control({ icon, intent, width, height = 44, main = false }: { icon: str
         font={height * (main ? 0.5 : 0.4)}
         foregroundStyle={main ? "white" : "label"}
         frame={width ? { width, height } : { maxWidth: "infinity", minHeight: height, maxHeight: height }}
-        background={{ style: main ? "systemGreen" : "secondarySystemFill", shape: "capsule" }}
+        background={{ style: main ? "systemGreen" : FILL, shape: "capsule" }}
         contentShape="rect"
       />
     </Button>
   )
 }
 
-/** With volume: minus and plus at the outer edges, set apart from the transport buttons, which share the rest. */
-function Controls({ np, withVolume }: { np: NowPlaying; withVolume: boolean }) {
+/** With volume: minus and plus at the outer edges, as wide as previous and next and set apart from them. */
+function Controls({ np, withVolume, height }: { np: NowPlaying; withVolume: boolean; height?: number }) {
   const uuid = np.coordinatorUuid
+  const gap = <Spacer frame={{ width: 8 }} />
   return (
-    <HStack spacing={withVolume ? 16 : 0} frame={{ maxWidth: "infinity" }}>
-      {withVolume ? <Control icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid })} width={42} /> : null}
-      <HStack spacing={6}>
-        <Control icon="backward.fill" intent={WidgetPreviousIntent({ uuid })} />
-        <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid })} main />
-        <Control icon="forward.fill" intent={WidgetNextIntent({ uuid })} />
-      </HStack>
-      {withVolume ? <Control icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid })} width={42} /> : null}
+    <HStack spacing={6} frame={{ maxWidth: "infinity" }}>
+      {withVolume ? <Control icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid })} height={height} /> : null}
+      {withVolume ? gap : null}
+      <Control icon="backward.fill" intent={WidgetPreviousIntent({ uuid })} height={height} />
+      <Control icon={isPlaying(np) ? "pause.fill" : "play.fill"} intent={WidgetToggleIntent({ uuid })} height={height} main />
+      <Control icon="forward.fill" intent={WidgetNextIntent({ uuid })} height={height} />
+      {withVolume ? gap : null}
+      {withVolume ? <Control icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid })} height={height} /> : null}
     </HStack>
   )
 }
 
-/** Where it plays and how loud. Track info is left out on purpose: the widget cannot follow tracks in the background. */
-function Room({ np, withVolume, expandable = false }: { np: NowPlaying; withVolume: boolean; expandable?: boolean }) {
-  const room = np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName
+/**
+ * Where it plays and how loud. Track info is left out on purpose: the widget cannot follow tracks in the background.
+ * With `full` every speaker is named, on up to two lines, and the volume gets its own line. `big` is for the
+ * small widget: larger names without the icon, so they have the whole width.
+ */
+function Room({ np, withVolume, expandable = false, full = false, big = false }: { np: NowPlaying; withVolume: boolean; expandable?: boolean; full?: boolean; big?: boolean }) {
+  const names = [np.coordinatorName, ...np.members.filter((m) => m.uuid !== np.coordinatorUuid).map((m) => m.name)]
+  const room = full ? names.join(" + ") : np.members.length > 1 ? `${np.coordinatorName} +${np.members.length - 1}` : np.coordinatorName
   const title = (
     <HStack spacing={6}>
-      <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />
-      <Text fontWeight="semibold" lineLimit={1}>{room}</Text>
+      {big ? null : <Image systemName="hifispeaker.2.fill" foregroundStyle="systemGreen" />}
+      <Text font={big ? "title3" : full ? "headline" : "body"} fontWeight="semibold" lineLimit={full ? 2 : 1} minScaleFactor={big ? 0.7 : full ? 0.8 : 1} multilineTextAlignment="leading" frame={big ? { maxWidth: "infinity", alignment: "leading" } : undefined}>{room}</Text>
       {expandable ? <Image systemName={isExpanded(np) ? "chevron.up" : "chevron.down"} font="caption" foregroundStyle="secondaryLabel" /> : null}
     </HStack>
   )
+  const heading = expandable ? <Button intent={WidgetExpandIntent({ uuid: np.coordinatorUuid })} buttonStyle="plain">{title}</Button> : title
+  const volume = <Text font="caption" foregroundStyle="secondaryLabel">{`Volume ${volumeSummary(np)}`}</Text>
+  if (full) {
+    return (
+      <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+        {heading}
+        {withVolume ? volume : null}
+      </VStack>
+    )
+  }
   return (
     <HStack spacing={6}>
-      {expandable ? <Button intent={WidgetExpandIntent({ uuid: np.coordinatorUuid })} buttonStyle="plain">{title}</Button> : title}
+      {heading}
       {withVolume ? <Spacer /> : null}
-      {withVolume ? <Text font="caption" foregroundStyle="secondaryLabel">{`Volume ${volumeSummary(np)}`}</Text> : null}
+      {withVolume ? volume : null}
+    </HStack>
+  )
+}
+
+/** Volume row of the small widget, which has no room for it beside the transport buttons. */
+function Volume({ np }: { np: NowPlaying }) {
+  const uuid = np.coordinatorUuid
+  return (
+    <HStack spacing={6}>
+      <Control icon="speaker.minus.fill" intent={WidgetVolumeDownIntent({ uuid })} height={38} />
+      <Text font="subheadline" fontWeight="semibold" frame={{ minWidth: 28 }}>{volumeSummary(np)}</Text>
+      <Control icon="speaker.plus.fill" intent={WidgetVolumeUpIntent({ uuid })} height={38} />
     </HStack>
   )
 }
@@ -100,11 +131,11 @@ function Speakers({ np, height, spacing }: { np: NowPlaying; height: number; spa
     <VStack spacing={spacing}>
       {np.members.map((m) => (
         <HStack key={m.uuid} spacing={10}>
-          <Control icon="speaker.minus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: -VOLUME_STEP })} width={58} height={height} />
+          <Control icon="speaker.minus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: -VOLUME_STEP })} width={64} height={height} />
           <Text font="subheadline" lineLimit={1}>{m.name}</Text>
           <Spacer />
           <Text font="subheadline" foregroundStyle="secondaryLabel">{String(m.volume)}</Text>
-          <Control icon="speaker.plus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: VOLUME_STEP })} width={58} height={height} />
+          <Control icon="speaker.plus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: VOLUME_STEP })} width={64} height={height} />
         </HStack>
       ))}
     </VStack>
@@ -118,16 +149,16 @@ function ScenarioButton({ sc }: { sc: Scenario }) {
     <Button intent={WidgetPlayScenarioIntent({ id: sc.id })} buttonStyle="plain">
       <HStack
         spacing={8}
-        padding={{ horizontal: 12 }}
-        frame={{ maxWidth: "infinity", minHeight: 46, maxHeight: 64, alignment: "leading" }}
-        background={{ style: "secondarySystemFill", shape: { type: "rect", cornerRadius: 16 } }}
+        padding={{ horizontal: 10 }}
+        frame={{ maxWidth: "infinity", minHeight: 30, maxHeight: 90, alignment: "leading" }}
+        background={{ style: FILL, shape: { type: "rect", cornerRadius: 14 } }}
       >
         <Image
           systemName={!ran ? "play.circle.fill" : ran.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"}
           foregroundStyle={ran && !ran.ok ? "systemOrange" : "systemGreen"}
-          font={24}
+          font={22}
         />
-        <Text font="subheadline" fontWeight="semibold" lineLimit={2}>{sc.name}</Text>
+        <Text font="subheadline" fontWeight="semibold" lineLimit={2} minScaleFactor={0.8}>{sc.name}</Text>
       </HStack>
     </Button>
   )
@@ -137,13 +168,23 @@ function ScenarioGrid({ list, columns }: { list: Scenario[]; columns: number }) 
   const rows: Scenario[][] = []
   for (let i = 0; i < list.length; i += columns) rows.push(list.slice(i, i + columns))
   return (
-    <VStack spacing={8}>
+    <VStack spacing={6}>
       {rows.map((row, i) => (
-        <HStack key={String(i)} spacing={8}>
+        <HStack key={String(i)} spacing={6}>
           {row.map((sc) => <ScenarioButton key={sc.id} sc={sc} />)}
         </HStack>
       ))}
     </VStack>
+  )
+}
+
+/** Only looks like a button: a tap outside the real buttons opens the app anyway, and small widgets allow no links. */
+function OpenApp() {
+  return (
+    <HStack spacing={5} padding={{ horizontal: 8 }} frame={{ maxWidth: "infinity", minHeight: 26, maxHeight: 26 }} background={{ style: FILL, shape: "capsule" }}>
+      <Image systemName="arrow.up.forward.app" font="caption" foregroundStyle="systemGreen" />
+      <Text font="caption" fontWeight="semibold" lineLimit={1} minScaleFactor={0.7}>Open Sonos Scenarios</Text>
+    </HStack>
   )
 }
 
@@ -163,6 +204,7 @@ async function run() {
   const param = Widget.parameter.trim()
   const wantScenarios = param.toLowerCase() === "scenarios"
   const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
+  const visible = scenarios.filter((sc) => sc.showInWidgets !== false).sort((a, b) => a.name.localeCompare(b.name))
   const np = wantScenarios || single ? null : await loadNowPlaying()
   // Sooner after a scenario button, so its mark goes away again.
   const reload = { policy: "after" as const, date: new Date(Date.now() + (recentWidgetRun() ? 60 : 2 * 60) * 1000) }
@@ -185,64 +227,97 @@ async function run() {
         </HStack>
       </VStack>
     ) : (
-      <Text font="caption">{scenarios[0] ? scenarios[0].name : "Nothing playing"}</Text>
+      <Text font="caption">{visible[0] ? visible[0].name : "Nothing playing"}</Text>
     )
   } else {
-    const columns = family === "systemSmall" ? 1 : 2
-    const maxScenarios = family === "systemSmall" ? 2 : family === "systemMedium" ? 4 : 8
-    // Below the playback buttons there is room for fewer.
-    const belowPlayer = 6
-    const list = single ? [single] : scenarios.slice(0, maxScenarios)
+    const columns = family === "systemSmall" ? 1 : family === "systemExtraLarge" ? 4 : 2
+    const maxScenarios = family === "systemSmall" ? 3 : family === "systemMedium" ? 6 : family === "systemExtraLarge" ? 20 : 10
+    // Only widgets taller than a third of the screen show scenarios below the player.
+    const belowPlayer = visible.slice(0, 8)
+    const list = single ? [single] : visible.slice(0, maxScenarios)
     // Speakers can be listed only if all of them fit.
     const maxSpeakers = family === "systemSmall" ? 0 : family === "systemMedium" ? 3 : 5
     const expandable = !!np && np.members.length > 1 && np.members.length <= maxSpeakers
     const expanded = expandable && isExpanded(np!)
+    // The large widget has room for the button as long as the speakers or scenarios leave some.
+    const openBelowPlayer = expanded ? np!.members.length <= 4 : belowPlayer.length <= 6
+    const rows = Math.ceil(list.length / columns)
+    const openBelowList = family === "systemSmall" || rows <= (family === "systemMedium" ? 2 : 4)
     if (np && family === "systemSmall") {
       content = (
-        <VStack alignment="leading" spacing={8} padding={10}>
-          <Room np={np} withVolume={false} />
-          <Spacer />
-          <Controls np={np} withVolume={false} />
+        <VStack alignment="leading" spacing={8} padding={{ horizontal: 10, vertical: 8 }}>
+          <VStack frame={{ maxHeight: "infinity", alignment: "top" }}>
+            <Room np={np} withVolume={false} full big />
+          </VStack>
+          <Controls np={np} withVolume={false} height={38} />
+          <Volume np={np} />
         </VStack>
       )
     } else if (np && family === "systemMedium" && expanded) {
       content = (
         <VStack alignment="leading" spacing={4} padding={{ horizontal: 12, vertical: 6 }}>
           <Room np={np} withVolume expandable />
-          <Speakers np={np} height={np.members.length === 2 ? 44 : 34} spacing={2} />
+          <Speakers np={np} height={np.members.length === 2 ? 52 : 38} spacing={4} />
         </VStack>
       )
     } else if (np && family === "systemMedium") {
       content = (
-        <VStack alignment="leading" spacing={8} padding={14}>
-          <Room np={np} withVolume expandable={expandable} />
+        <VStack alignment="leading" spacing={8} padding={12}>
+          <Room np={np} withVolume expandable={expandable} full />
           <Spacer />
-          <Controls np={np} withVolume />
+          <Controls np={np} withVolume height={50} />
         </VStack>
       )
     } else if (np) {
       content = (
-        <VStack alignment="leading" spacing={expanded ? 6 : 14} padding={expanded ? 8 : 16}>
-          <Room np={np} withVolume expandable={expandable} />
-          <Controls np={np} withVolume />
-          {expanded ? null : <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text>}
-          {expanded ? <Speakers np={np} height={np.members.length === 5 ? 40 : 44} spacing={3} /> : <ScenarioGrid list={scenarios.slice(0, belowPlayer)} columns={2} />}
-          {expanded ? null : <Spacer />}
+        <VStack alignment="leading" spacing={expanded ? 6 : 10} padding={expanded ? 8 : 14} frame={{ maxHeight: "infinity", alignment: "top" }}>
+          <Room np={np} withVolume expandable={expandable} full={!expanded} />
+          <Controls np={np} withVolume height={expanded ? 44 : 50} />
+          {expanded ? <Speakers np={np} height={44} spacing={3} /> : null}
+          {!expanded && belowPlayer.length ? <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text> : null}
+          {!expanded && belowPlayer.length ? (
+            <VStack frame={{ maxHeight: "infinity", alignment: "top" }}>
+              <ScenarioGrid list={belowPlayer} columns={columns} />
+            </VStack>
+          ) : (
+            <Spacer />
+          )}
+          {openBelowPlayer ? <OpenApp /> : null}
         </VStack>
       )
     } else if (list.length === 0) {
-      content = <Empty text="Create a scenario in Sonos Scenarios" />
+      content = (
+        <VStack padding={family === "systemSmall" ? 10 : 12}>
+          <VStack frame={{ maxHeight: "infinity" }}>
+            <Empty text={scenarios.length ? "No scenario is visible in widgets" : "Create a scenario in Sonos Scenarios"} />
+          </VStack>
+          <OpenApp />
+        </VStack>
+      )
     } else {
       content = (
-        <VStack alignment="leading" spacing={8} padding={12}>
+        <VStack alignment="leading" spacing={8} padding={family === "systemSmall" ? 10 : 12} frame={{ maxHeight: "infinity", alignment: "top" }}>
           {family === "systemSmall" ? null : <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text>}
-          <ScenarioGrid list={list} columns={columns} />
-          <Spacer />
+          <VStack frame={{ maxHeight: "infinity", alignment: "top" }}>
+            <ScenarioGrid list={list} columns={columns} />
+          </VStack>
+          {openBelowList ? <OpenApp /> : null}
         </VStack>
       )
     }
   }
-  Widget.present(<VStack widgetURL={nowPlayingURL(np?.coordinatorUuid)}>{content}</VStack>, reload)
+  const url = nowPlayingURL(np?.coordinatorUuid)
+  // Lock Screen widgets are tinted by the system; transparent and blur widgets draw their own background.
+  const plain = family.startsWith("accessory")
+  const background = plain || Widget.isTransparentMode || Widget.isBlurMode ? undefined : { style: BACKGROUND, shape: "rect" as const }
+  const root = plain ? (
+    <VStack widgetURL={url}>{content}</VStack>
+  ) : (
+    <VStack widgetURL={url} frame={{ maxWidth: "infinity", maxHeight: "infinity" }} widgetBackground={background} environments={{ colorScheme: "dark" }}>
+      {content}
+    </VStack>
+  )
+  Widget.present(root, reload)
   Script.exit()
 }
 

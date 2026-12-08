@@ -1,4 +1,4 @@
-import { Button, HStack, Image, List, Menu, Navigation, Picker, Script, Section, Spacer, Text, TextField, VStack, useState } from "scripting"
+import { Button, HStack, Image, List, Menu, Navigation, Picker, Script, Section, Spacer, Text, TextField, Toggle, VStack, useState } from "scripting"
 import { afterPlay } from "../lib/liveactivityStart"
 import { getStatus, playScenario } from "../lib/play"
 import { commandFor, coverOf, describeScenario, describeStep, newStep } from "../lib/scenario"
@@ -372,6 +372,10 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
             <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => addStep(t)} />
           ))}
         </Menu>
+      </Section>
+
+      <Section>
+        <Toggle title="Visible in Widgets" value={sc.showInWidgets !== false} onChanged={(v: boolean) => setSc({ ...sc, showInWidgets: v })} />
       </Section>
     </List>
   )

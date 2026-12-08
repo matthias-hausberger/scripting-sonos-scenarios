@@ -235,7 +235,13 @@ export function emit() {
   listeners.forEach((l) => l())
 }
 
+let loaded = false
+
+/** Whether the speakers have answered at least once, so an empty list means that nothing plays. */
+export const hasLoaded = () => loaded
+
 function setList(list: NowPlaying[]) {
+  loaded = true
   current = list
   emit()
 }

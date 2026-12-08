@@ -1,7 +1,7 @@
 import { Button, HStack, Image, List, Menu, Navigation, Script, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
 import { VOLUME_STEP, runStep, skipNext, skipPrevious } from "../lib/play"
 import { useStore } from "../lib/store"
-import { Change, emit, forgetPendingVolumes, holdPolling, press, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
+import { Change, emit, forgetPendingVolumes, hasLoaded, holdPolling, press, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
 import * as sonos from "../lib/sonos"
 import { NowPlaying } from "../lib/types"
 import { Cover, presentSheet } from "./common"
@@ -53,15 +53,17 @@ const OPEN_WAIT_MS = 10000
 const startedAt = Date.now()
 let openRequested = Script.queryParameters?.open === "nowplaying"
 
-/** Opens the sheet once when the widget or Live Activity started the app. */
+/** Opens the sheet once when the widget or Live Activity started the app, and only if something is playing. */
 function useOpenFromURL(groups: NowPlaying[]) {
+  const loaded = hasLoaded()
   useEffect(() => {
-    if (!openRequested || groups.length === 0) return
+    if (!openRequested || !loaded) return
     openRequested = false
     if (Date.now() - startedAt > OPEN_WAIT_MS) return
-    const np = groups.find((g) => g.coordinatorUuid === Script.queryParameters.group) ?? groups[0]
-    presentSheet(<NowPlayingSheet uuid={np.coordinatorUuid} />)
-  }, [groups.length])
+    const playing = groups.filter(isPlaying)
+    const np = playing.find((g) => g.coordinatorUuid === Script.queryParameters.group) ?? playing[0]
+    if (np) presentSheet(<NowPlayingSheet uuid={np.coordinatorUuid} />)
+  }, [loaded])
 }
 
 /** “Now playing” block at the end of the Home tab, one card per group; nothing is shown while nothing plays. */
