@@ -142,6 +142,7 @@ Both show **where music plays** and how loud, and give you **previous, play/paus
 
 - **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. It reads the last state the app saw if Sonos does not answer within 4 s; iOS decides when widgets refresh.
 - **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. It starts when something is played from the app (Settings → *Live Activity* → *Show when music starts*) or by hand with *Start Live Activity now* below it and is refreshed after each button press.
+- **Volume and play/pause** (app, widget, Live Activity) show their result immediately and can be pressed repeatedly. Once the last press has been sent, the display is set to what the speakers report; a failed change goes back without a message. How fast a widget redraws is up to iOS.
 - **In the app**, the Now playing block on Home polls Sonos every few seconds while it is open and shows song, cover and per-speaker volume.
 
 ## Sharing between devices

@@ -1,7 +1,8 @@
 import { Widget, useEffect, useState } from "scripting"
 import { updateLiveActivity } from "./liveactivity"
 import { errorMessage, logger } from "./log"
-import { listNowPlaying } from "./play"
+import { adjustVolume, listNowPlaying, togglePlayPause } from "./play"
+import * as sonos from "./sonos"
 import { getState } from "./store"
 import { NowPlaying } from "./types"
 
@@ -30,6 +31,144 @@ export function recentWidgetRun(): { id: string; ok: boolean } | null {
   return run && Date.now() - run.at < 60_000 ? run : null
 }
 
+// ---------------------------------------------------------------- optimistic updates
+
+/** What the buttons of one group have asked for and Sonos has not confirmed yet. */
+interface Pending {
+  /** State before the first of these presses. */
+  base: NowPlaying
+  volumes: Record<string, number>
+  playing?: boolean
+  /** The play state last sent to Sonos. */
+  sent?: boolean
+  inflight: number
+  seq: number
+  at: number
+}
+
+export type Change = { toggle: true } | { volume: number; member?: string }
+
+/** In storage, because the app, the widget and the Live Activity may each run their own script. */
+const PENDING_KEY = "v2.pending"
+/** A script that was killed mid-way must not leave its guess on screen. */
+const PENDING_MS = 15000
+
+/** Grows with every press and result; a poll that overlaps one is outdated. */
+let revision = 0
+const transportQueue: Record<string, Promise<void>> = {}
+
+function allPending(): Record<string, Pending> {
+  const all = Storage.get<Record<string, Pending>>(PENDING_KEY) ?? {}
+  return Object.fromEntries(Object.entries(all).filter(([, p]) => Date.now() - p.at < PENDING_MS))
+}
+
+function writePending(uuid: string, entry: Pending | null) {
+  const all = allPending()
+  if (entry) all[uuid] = entry
+  else delete all[uuid]
+  Storage.set(PENDING_KEY, all)
+}
+
+/** The state to show: what was asked for wins over what Sonos last reported. */
+export function optimistic(np: NowPlaying): NowPlaying {
+  const p = allPending()[np.coordinatorUuid]
+  if (!p) return np
+  return {
+    ...np,
+    state: p.playing === undefined ? np.state : p.playing ? "PLAYING" : "PAUSED_PLAYBACK",
+    members: np.members.map((m) => ({ ...m, volume: p.volumes[m.uuid] ?? m.volume })),
+  }
+}
+
+/** The group pressed last, while its result is still open. */
+export function pendingNowPlaying(): NowPlaying | null {
+  const latest = Object.values(allPending()).sort((a, b) => b.at - a.at)[0]
+  return latest ? optimistic(latest.base) : null
+}
+
+/** The last confirmed state of a group a button was pressed for, without asking Sonos. */
+export function knownNowPlaying(uuid: string): NowPlaying | null {
+  const cached = readCachedNowPlaying()?.np
+  return allPending()[uuid]?.base ?? (cached?.coordinatorUuid === uuid ? cached : null)
+}
+
+/** A slider sets the volume itself, so earlier button presses no longer count. */
+export function forgetPendingVolumes(uuid: string) {
+  const p = allPending()[uuid]
+  if (p) writePending(uuid, { ...p, volumes: {} })
+}
+
+/** Sends play or pause until Sonos has what was asked for last, so quick presses cannot overtake each other. */
+async function sendTransport(uuid: string) {
+  for (;;) {
+    const p = allPending()[uuid]
+    if (!p || p.playing === undefined || p.playing === p.sent) return
+    const want = p.playing
+    await togglePlayPause({ ...p.base, state: want ? "PAUSED_PLAYBACK" : "PLAYING" })
+    const now = allPending()[uuid]
+    if (!now) return
+    writePending(uuid, { ...now, sent: want })
+  }
+}
+
+/** The real state; what cannot be read stays as it was before the presses. */
+async function readConfirmed(base: NowPlaying): Promise<NowPlaying> {
+  const ip = base.members.find((m) => m.uuid === base.coordinatorUuid)?.ip ?? base.members[0]?.ip
+  const [state, members] = await Promise.all([
+    sonos.getTransportState(ip).catch(() => base.state),
+    Promise.all(base.members.map(async (m) => ({ ...m, volume: await sonos.getVolume(m.ip).catch(() => m.volume) }))),
+  ])
+  return { ...base, state, members }
+}
+
+/**
+ * Shows the result of a button right away through `show`, then sends it. Failures are only logged. Returns the
+ * confirmed state once no other press is open, otherwise null.
+ */
+export async function press(np: NowPlaying, change: Change, show: (np: NowPlaying) => unknown): Promise<NowPlaying | null> {
+  const uuid = np.coordinatorUuid
+  const entry: Pending = allPending()[uuid] ?? { base: np, volumes: {}, inflight: 0, seq: 0, at: 0 }
+  const { base } = entry
+  const targets = (m: NowPlaying["members"][number]) => "volume" in change && (!change.member || change.member === m.uuid)
+  if ("toggle" in change) {
+    const playing = entry.playing ?? (base.state === "PLAYING" || base.state === "TRANSITIONING")
+    entry.playing = !playing
+  } else {
+    const volumes = { ...entry.volumes }
+    for (const m of base.members.filter(targets)) volumes[m.uuid] = Math.max(0, Math.min(100, (volumes[m.uuid] ?? m.volume) + change.volume))
+    entry.volumes = volumes
+  }
+  writePending(uuid, { ...entry, inflight: entry.inflight + 1, seq: entry.seq + 1, at: Date.now() })
+  revision++
+
+  const shown = Promise.resolve(show(optimistic(base))).catch((e) => log.debug("Showing a press failed", errorMessage(e)))
+  try {
+    if ("toggle" in change) {
+      transportQueue[uuid] = (transportQueue[uuid] ?? Promise.resolve()).catch(() => {}).then(() => sendTransport(uuid))
+      await transportQueue[uuid]
+    } else {
+      await adjustVolume({ ...base, members: base.members.filter(targets) }, change.volume)
+    }
+  } catch (e) {
+    log.warn("Control failed", errorMessage(e))
+  }
+  await shown
+
+  const done = allPending()[uuid]
+  if (done) {
+    writePending(uuid, { ...done, inflight: done.inflight - 1 })
+    if (done.inflight > 1) return null
+  }
+  const confirmed = await readConfirmed(base)
+  // Pressed again while reading: that press reports the result.
+  if (done && allPending()[uuid]?.seq !== done.seq) return null
+  writePending(uuid, null)
+  revision++
+  return confirmed
+}
+
+// ---------------------------------------------------------------- polling
+
 /** One entry per group shown on Home. */
 let current: NowPlaying[] = []
 const listeners = new Set<() => void>()
@@ -47,7 +186,8 @@ export function holdPolling(ms: number) {
   holdUntil = Math.max(holdUntil, Date.now() + ms)
 }
 
-function emit() {
+/** Redraws the views, e.g. after a button press. */
+export function emit() {
   listeners.forEach((l) => l())
 }
 
@@ -87,13 +227,15 @@ export async function refreshNowPlaying(): Promise<NowPlaying | null> {
   // A request that hangs must not block polling forever.
   if ((inflightSince && now - inflightSince < 12000) || now < holdUntil) return primary(current)
   inflightSince = now
+  const startedAt = revision
   try {
     const list = await listNowPlaying(current.map((x) => x.coordinatorUuid))
+    if (revision !== startedAt) return primary(current)
     const np = primary(list)
     cacheNowPlaying(np)
     setList(list)
     failures = 0
-    pushOutputs(np)
+    pushOutputs(np && optimistic(np))
   } catch (e) {
     if (failures++ === 0) log.debug("Now playing refresh failed", errorMessage(e))
     // After two failures in a row the old state is no longer trustworthy.
@@ -133,5 +275,5 @@ export function useNowPlaying(): NowPlaying[] {
       maybeStopPolling()
     }
   }, [])
-  return current
+  return current.map(optimistic)
 }

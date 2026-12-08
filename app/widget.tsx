@@ -8,7 +8,7 @@ import {
   WidgetVolumeUpIntent,
 } from "./app_intents"
 import { volumeSummary } from "./lib/liveactivity"
-import { cacheNowPlaying, readCachedNowPlaying, recentWidgetRun } from "./lib/nowplaying"
+import { cacheNowPlaying, pendingNowPlaying, readCachedNowPlaying, recentWidgetRun } from "./lib/nowplaying"
 import { getNowPlaying } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init, getState } from "./lib/store"
@@ -18,6 +18,9 @@ const isPlaying = (np: NowPlaying) => np.state === "PLAYING" || np.state === "TR
 
 /** Live state if Sonos answers quickly, otherwise the last state the app saw. */
 async function loadNowPlaying(): Promise<NowPlaying | null> {
+  // Right after a button press: show what was asked for instead of a half-done state.
+  const pending = pendingNowPlaying()
+  if (pending) return pending
   const cached = readCachedNowPlaying()
   try {
     const live = await Promise.race([getNowPlaying(undefined, false), new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 4000))])

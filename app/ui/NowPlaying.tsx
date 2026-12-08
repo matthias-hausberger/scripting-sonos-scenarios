@@ -1,7 +1,7 @@
 import { Button, HStack, Image, List, Menu, Navigation, Section, Slider, Spacer, Text, VStack, useEffect, useRef, useState } from "scripting"
-import { VOLUME_STEP, adjustVolume, runStep, skipNext, skipPrevious, togglePlayPause } from "../lib/play"
+import { VOLUME_STEP, runStep, skipNext, skipPrevious } from "../lib/play"
 import { useStore } from "../lib/store"
-import { holdPolling, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
+import { Change, emit, forgetPendingVolumes, holdPolling, press, refreshNowPlaying, setNowPlaying, useNowPlaying } from "../lib/nowplaying"
 import * as sonos from "../lib/sonos"
 import { NowPlaying } from "../lib/types"
 import { Cover, presentSheet } from "./common"
@@ -10,34 +10,41 @@ import { updateLiveActivity, volumeSummary } from "../lib/liveactivity"
 
 const isPlaying = (np: NowPlaying) => np.state === "PLAYING" || np.state === "TRANSITIONING"
 
+/** Volume and play/pause show their result at once; a failed one silently goes back. */
+async function optimisticPress(np: NowPlaying, change: Change) {
+  HapticFeedback.mediumImpact()
+  const confirmed = await press(np, change, (next) => {
+    emit()
+    return updateLiveActivity(next)
+  })
+  if (!confirmed) return
+  setNowPlaying(confirmed)
+  updateLiveActivity(confirmed)
+  setTimeout(refreshNowPlaying, 700)
+}
+
 function useTransport() {
   const [busy, setBusy] = useState(false)
-  /** `repeatable` actions are never dropped while another one is still running. */
-  async function act(fn: (np: NowPlaying) => Promise<NowPlaying | void>, np: NowPlaying, repeatable = false) {
-    if (busy && !repeatable) return
+  async function skip(fn: (np: NowPlaying) => Promise<void>, np: NowPlaying) {
+    if (busy) return
     HapticFeedback.mediumImpact()
-    if (!repeatable) setBusy(true)
+    setBusy(true)
     try {
-      const next = await fn(np)
-      if (next) setNowPlaying(next)
+      await fn(np)
       setTimeout(refreshNowPlaying, 700)
     } catch (e) {
       HapticFeedback.notificationError()
       log("warn", "nowplaying", "Control failed", errorMessage(e))
     } finally {
-      if (!repeatable) setBusy(false)
+      setBusy(false)
       updateLiveActivity()
     }
   }
   return {
-    toggle: (np: NowPlaying) =>
-      act(async (n) => {
-        await togglePlayPause(n)
-        return { ...n, state: isPlaying(n) ? "PAUSED_PLAYBACK" : "PLAYING" }
-      }, np),
-    previous: (np: NowPlaying) => act(async (n) => void (await skipPrevious(n)), np),
-    next: (np: NowPlaying) => act(async (n) => void (await skipNext(n)), np),
-    volume: (np: NowPlaying, delta: number) => act((n) => adjustVolume(n, delta), np, true),
+    toggle: (np: NowPlaying) => optimisticPress(np, { toggle: true }),
+    previous: (np: NowPlaying) => skip(skipPrevious, np),
+    next: (np: NowPlaying) => skip(skipNext, np),
+    volume: (np: NowPlaying, delta: number) => optimisticPress(np, { volume: delta }),
   }
 }
 
@@ -301,7 +308,10 @@ function AllVolume({ np, onStep }: { np: NowPlaying; onStep: (delta: number) => 
       }}
       onEditingChanged={(isEditing) => {
         holdPolling(3000)
-        if (isEditing) return begin()
+        if (isEditing) {
+          forgetPendingVolumes(np.coordinatorUuid)
+          return begin()
+        }
         send(latest.current)
         const t = targets(latest.current)
         setNowPlaying({ ...np, members: np.members.map((m, i) => ({ ...m, volume: t[i] })) })
@@ -349,23 +359,13 @@ function SpeakerSlider({ np, member }: { np: NowPlaying; member: NowPlaying["mem
       onEditingChanged={(isEditing) => {
         editing.current = isEditing
         holdPolling(3000)
+        if (isEditing) forgetPendingVolumes(np.coordinatorUuid)
         if (!isEditing) {
           send(latest.current)
           commit(latest.current)
         }
       }}
-      onStep={async (d) => {
-        HapticFeedback.lightImpact()
-        holdPolling(2000)
-        try {
-          const next = await sonos.changeVolume(member.ip, d)
-          latest.current = next
-          setValue(next)
-          commit(next)
-        } catch (e) {
-          log("warn", "nowplaying", `Volume on ${member.name} failed`, errorMessage(e))
-        }
-      }}
+      onStep={(d) => optimisticPress(np, { volume: d, member: member.uuid })}
     />
   )
 }
