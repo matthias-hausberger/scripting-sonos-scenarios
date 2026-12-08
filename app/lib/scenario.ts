@@ -3,9 +3,45 @@
 import { getState, speakerName } from "./store"
 import { webUrl } from "./spotify"
 import { playStep, startsMusic } from "./steps"
-import { PlayStep, PlayWhere, Scenario, SpeakerVolume, Step, VolumeStep } from "./types"
+import { PlayStep, PlayWhere, ScheduleEntry, Scenario, SpeakerVolume, Step, VolumeStep } from "./types"
 
 export { coverOf, mediaUrisOf, playSteps } from "./steps"
+
+export const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`
+
+function describeItem(step: PlayStep): string {
+  if (!step.bySchedule) return step.media ? `“${step.media.name}”` : "nothing chosen"
+  const entries = [...(step.schedule ?? [])].sort((a, b) => a.from - b.from)
+  const how = (e: ScheduleEntry) => `${e.shuffle ?? step.shuffle ? " (shuffle)" : ""}${e.loop ?? step.loop ? " (loop)" : ""}`
+  return entries.map((e) => `from ${hourLabel(e.from)} ${e.media ? `“${e.media.name}”${how(e)}` : "nothing chosen"}`).join(", ") || "nothing chosen"
+}
+
+/** What a magic step does with its current options, one case per entry. */
+export function magicRules(step: PlayStep): { when: string; then: string }[] {
+  const start = step.bySchedule ? "the music for the current time of day starts" : "the chosen item starts from the beginning"
+  return [
+    {
+      when: "If all chosen speakers are playing",
+      then: step.wholeGroup === false
+        ? "All chosen speakers stop. If one of them is grouped with speakers you did not choose, it leaves that group and those speakers keep playing."
+        : "All chosen speakers stop. Their whole groups are paused, including speakers you did not choose.",
+    },
+    {
+      when: "If some chosen speakers are playing and others are not",
+      then: "The silent chosen speakers join the group of a playing one, so all chosen speakers play the same music. Nothing is restarted and the music under Music is not used.",
+    },
+    {
+      when: "If no chosen speaker is playing, but another speaker is",
+      then: step.join !== false
+        ? "All chosen speakers join the group that is already playing. The music under Music is not used."
+        : `The other speakers are left alone. The chosen speakers form their own group and ${start}.`,
+    },
+    {
+      when: "If nothing is playing anywhere",
+      then: `The chosen speakers are grouped and ${start}, even if you paused just before.`,
+    },
+  ]
+}
 
 const WHERE_WORDS: Record<Exclude<PlayWhere, "speakers">, string> = { playing: "whatever is playing", allPlaying: "all playing speakers" }
 const ON_WORDS: Record<Exclude<PlayWhere, "speakers">, string> = { playing: "playing", allPlaying: "all" }
@@ -23,6 +59,10 @@ export function describeWhere(step: PlayStep): string {
 function describePlay(step: PlayStep): string {
   const where = describeWhere(step)
   const only = step.where === "speakers" && step.wholeGroup === false
+  if (step.action === "magic") {
+    const flags = `${step.join === false ? ", own music" : ""}${step.wholeGroup === false ? "" : ", pausing whole groups"}${step.shuffle && !step.bySchedule ? ", shuffle" : ""}${step.loop && !step.bySchedule ? ", loop" : ""}`
+    return `Magic on ${where}: ${describeItem(step)}${flags}`
+  }
   if (step.action === "pause") return `Pause ${only ? "only " : ""}${where}`
   const item = step.media ? `“${step.media.name}”` : "nothing chosen"
   const content = !step.keepCurrent ? item : step.media ? `current music, or ${item}` : "current music"
@@ -62,6 +102,13 @@ export function describeScenario(sc: Scenario): string {
 export function commandFor(step: Step): string {
   switch (step.type) {
     case "play": {
+      if (step.action === "magic") {
+        const music = step.bySchedule
+          ? { schedule: (step.schedule ?? []).flatMap((e) => (e.media ? [{ from: e.from, media: webUrl(e.media.uri), shuffle: e.shuffle ?? step.shuffle, loop: e.loop ?? step.loop }] : [])) }
+          : { media: step.media ? webUrl(step.media.uri) : undefined, shuffle: step.shuffle, loop: step.loop }
+        const speakers = step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: m.volume ?? undefined }))
+        return JSON.stringify({ action: "magic", speakers, ...music, join: step.join !== false, wholeGroup: step.wholeGroup !== false })
+      }
       const starts = startsMusic(step)
       const where =
         step.where === "speakers"

@@ -39,6 +39,16 @@ function Guide() {
         <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “status”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
         <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL("shortcuts://")} />
       </Section>
+      <Section header={<Text>Magic</Text>} footer={<Text>The step itself explains what it does with the options you choose.</Text>}>
+        <Steps
+          lines={[
+            "Edit a scenario → Add step → Play, then set the action to Magic. Choose speakers and music (always the same, or by time of day).",
+            "Create iOS Shortcut for the scenario and use it with NFC, Siri or the Home Screen.",
+            "To play a copied link instead, add \"media\" with a variable to the config in your Shortcut. An empty value is ignored.",
+          ]}
+        />
+      </Section>
+
       <Section header={<Text>If-then Shortcuts</Text>} footer={<Text>Example: one button for the pool speaker. On failure the answer is a text starting with “Error:”.</Text>}>
         <Steps
           lines={[

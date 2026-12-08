@@ -1,6 +1,6 @@
 // Pure helpers on scenario data (no dependency on the store).
 
-import { MediaRef, PlayStep, Scenario } from "./types"
+import { MediaRef, PlayStep, Scenario, ScheduleEntry } from "./types"
 
 export function playStep(patch: Partial<PlayStep> = {}): PlayStep {
   return { type: "play", action: "play", where: "speakers", speakers: [], keepCurrent: false, shuffle: false, loop: false, pauseOthers: false, ...patch }
@@ -38,8 +38,43 @@ export function startsMusic(step: PlayStep): boolean {
   return step.action !== "pause"
 }
 
+/** Switches a play step to `magic`, which only works on chosen speakers. */
+export function magicStep(step: PlayStep): PlayStep {
+  return { ...step, action: "magic", where: "speakers", keepCurrent: false, pauseOthers: false, wholeGroup: false }
+}
+
+/** The entry that started last at `hour`. Before the first one, the latest still applies from the day before. */
+export function entryAt<T extends { from: number }>(entries: T[], hour: number): T | undefined {
+  const sorted = [...entries].sort((a, b) => a.from - b.from)
+  return sorted.filter((e) => e.from <= hour).pop() ?? sorted.pop()
+}
+
+/** What the step starts at `hour`, and how. */
+export function musicAt(step: PlayStep, hour: number): { media?: MediaRef; shuffle: boolean; loop: boolean } {
+  const entry = step.bySchedule ? entryAt(step.schedule ?? [], hour) : undefined
+  return { media: step.bySchedule ? entry?.media : step.media, shuffle: entry?.shuffle ?? step.shuffle, loop: entry?.loop ?? step.loop }
+}
+
+function stepMedia(step: PlayStep): MediaRef[] {
+  const entries: (ScheduleEntry | PlayStep)[] = step.bySchedule ? step.schedule ?? [] : [step]
+  return entries.flatMap((e) => (e.media ? [e.media] : []))
+}
+
 export function mediaOf(sc: Scenario): MediaRef[] {
-  return playSteps(sc).filter(startsMusic).flatMap((s) => (s.media ? [s.media] : []))
+  return playSteps(sc).filter(startsMusic).flatMap(stepMedia)
+}
+
+/** The scenario without the item in its schedules; steps that need it otherwise stay as they are. */
+export function withoutScheduled(sc: Scenario, uri: string): Scenario {
+  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && s.schedule ? { ...s, schedule: s.schedule.filter((e) => e.media?.uri !== uri) } : s)) }
+}
+
+/** True when removing the item leaves a step of the scenario with nothing to play. */
+export function dependsOn(sc: Scenario, uri: string): boolean {
+  return playSteps(sc).filter(startsMusic).some((s) => {
+    const items = stepMedia(s)
+    return items.length > 0 && items.every((m) => m.uri === uri)
+  })
 }
 
 /** The first thing the scenario plays, used for its cover. */
@@ -54,10 +89,10 @@ export function mediaUrisOf(sc: Scenario): string[] {
 /** For “Play with scenario” on an item: it is started even where the scenario would toggle. Single run only. */
 export function startingMedia(sc: Scenario, media: MediaRef): Scenario {
   const chosen = withMedia(sc, media)
-  return { ...chosen, steps: chosen.steps.map((s) => (s.type === "play" && s.action === "toggle" ? { ...s, action: "play" as const } : s)) }
+  return { ...chosen, steps: chosen.steps.map((s) => (s.type === "play" && (s.action === "toggle" || s.action === "magic") ? { ...s, action: "play" as const } : s)) }
 }
 
 /** The scenario playing `media` instead of its own item. Meant for a single run, not for saving. */
 export function withMedia(sc: Scenario, media: MediaRef): Scenario {
-  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, media, keepCurrent: false } : s)) }
+  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, ...musicAt(s, new Date().getHours()), media, keepCurrent: false, bySchedule: false } : s)) }
 }

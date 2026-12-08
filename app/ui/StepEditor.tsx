@@ -1,8 +1,8 @@
 import { Button, HStack, Image, List, Navigation, Picker, Section, Slider, Spacer, Text, Toggle, VStack, useState } from "scripting"
-import { describeStep, describeWhere } from "../lib/scenario"
-import { startsMusic } from "../lib/steps"
+import { describeStep, describeWhere, hourLabel, magicRules } from "../lib/scenario"
+import { magicStep, startsMusic } from "../lib/steps"
 import { speakerName, useStore } from "../lib/store"
-import { GroupTarget, MediaRef, PlayAction, PlayStep, PlayWhere, Step, VolumeStep } from "../lib/types"
+import { GroupTarget, MediaRef, PlayAction, PlayStep, PlayWhere, ScheduleEntry, Step, VolumeStep } from "../lib/types"
 import { Cover, KIND_LABEL, presentSheet } from "./common"
 import { pickMedia } from "./ScenariosTab"
 import { selectSpeakers } from "./SpeakerSelect"
@@ -21,8 +21,8 @@ export const STEP_ICON: Record<Step["type"], string> = {
   volume: "speaker.wave.2.fill",
 }
 
-const ACTION_LABEL: Record<PlayAction, string> = { play: "Play", pause: "Pause", toggle: "Toggle" }
-const ACTION_ICON: Record<PlayAction, string> = { play: "play.circle.fill", pause: "pause.circle.fill", toggle: "playpause.circle.fill" }
+const ACTION_LABEL: Record<PlayAction, string> = { play: "Play", pause: "Pause", toggle: "Toggle", magic: "Magic" }
+const ACTION_ICON: Record<PlayAction, string> = { play: "play.circle.fill", pause: "pause.circle.fill", toggle: "playpause.circle.fill", magic: "wand.and.stars" }
 
 export const stepIcon = (step: Step) => (step.type === "play" ? ACTION_ICON[step.action] : STEP_ICON[step.type])
 
@@ -146,6 +146,135 @@ function VolumeForm({ step: st, onChange }: { step: VolumeStep; onChange: (s: Vo
   )
 }
 
+function MediaLine({ media, empty }: { media?: MediaRef; empty: string }) {
+  if (!media) return <Text foregroundStyle="secondaryLabel">{empty}</Text>
+  return (
+    <HStack>
+      <Cover url={media.imageUrl} size={48} />
+      <VStack alignment="leading">
+        <Text foregroundStyle="label">{media.name}</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel">{KIND_LABEL[media.kind]}</Text>
+      </VStack>
+      <Spacer />
+    </HStack>
+  )
+}
+
+const HOURS = Array.from({ length: 24 }, (_, i) => i)
+const NEW_ENTRY_HOURS = [6, 11, 14, 18, 22]
+
+/** One entry per start time: the hour, the item and how it plays. Swipe to delete. */
+function ScheduleRows({ step, onChange }: { step: PlayStep; onChange: (e: ScheduleEntry[]) => void }) {
+  const entries = step.schedule ?? []
+  const set = (i: number, patch: Partial<ScheduleEntry>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)))
+  const pick = async (i: number) => {
+    const media = await pickMedia()
+    if (media) set(i, { media })
+  }
+  const add = () => {
+    const free = [...NEW_ENTRY_HOURS, ...HOURS].find((h) => !entries.some((e) => e.from === h))
+    if (free !== undefined) onChange([...entries, { from: free }])
+  }
+  return (
+    <>
+      {entries.map((entry, i) => (
+        <VStack
+          key={String(i)}
+          alignment="leading"
+          trailingSwipeActions={{ actions: [<Button title="Delete" systemImage="trash" role="destructive" action={() => onChange(entries.filter((_, j) => j !== i))} />] }}
+        >
+          <Picker title="From" pickerStyle="menu" value={String(entry.from)} onChanged={(v: string) => set(i, { from: Number(v) })}>
+            {HOURS.map((h) => <Text key={String(h)} tag={String(h)}>{hourLabel(h)}</Text>)}
+          </Picker>
+          <Button action={() => pick(i)} buttonStyle="plain">
+            <MediaLine media={entry.media} empty="Tap to choose music" />
+          </Button>
+          <Toggle title="Shuffle" value={entry.shuffle ?? step.shuffle} onChanged={(v: boolean) => set(i, { shuffle: v })} />
+          <Toggle title="Loop" value={entry.loop ?? step.loop} onChanged={(v: boolean) => set(i, { loop: v })} />
+        </VStack>
+      ))}
+      <Button title="Add time" systemImage="plus" action={add} />
+    </>
+  )
+}
+
+/** Everything of a magic step below the action picker. */
+function MagicForm({ step: st, onChange }: { step: PlayStep; onChange: (s: PlayStep) => void }) {
+  return (
+    <>
+      <Section header={<Text>What it does</Text>} footer={<Text>In short: if all chosen speakers are playing, they stop. In every other case, all of them start playing.</Text>}>
+        {magicRules(st).map((rule) => (
+          <VStack key={rule.when} alignment="leading" spacing={2}>
+            <Text font="subheadline" fontWeight="semibold">{rule.when}</Text>
+            <Text font="caption" foregroundStyle="secondaryLabel">{rule.then}</Text>
+          </VStack>
+        ))}
+      </Section>
+      <Section header={<Text>Speakers</Text>} footer={<Text>The first speaker leads a newly started group. A speaker’s volume is set when it starts or joins.</Text>}>
+        <Button
+          action={async () => {
+            const chosen = await selectSpeakers(st.speakers)
+            if (chosen) onChange({ ...st, speakers: chosen })
+          }}
+        >
+          <HStack>
+            <Text foregroundStyle="label">Speakers</Text>
+            <Spacer />
+            <Text foregroundStyle="secondaryLabel" lineLimit={2} multilineTextAlignment="trailing">{describeWhere(st)}</Text>
+            <Image systemName="chevron.right" foregroundStyle="tertiaryLabel" />
+          </HStack>
+        </Button>
+      </Section>
+      <Section
+        header={<Text>Music</Text>}
+        footer={<Text>{st.bySchedule ? "Each item applies from its time until the next one. Before the first time of the day, the latest one applies." : "Always this playlist, album or song."} A Shortcut can pass a Spotify link as “media” to play that instead.</Text>}
+      >
+        <Picker
+          title="Music"
+          pickerStyle="segmented"
+          value={st.bySchedule ? "schedule" : "item"}
+          onChanged={(v: string) => onChange({ ...st, bySchedule: v === "schedule", schedule: st.schedule?.length ? st.schedule : [{ from: NEW_ENTRY_HOURS[0], media: st.media }] })}
+        >
+          <Text tag="item">Always the same</Text>
+          <Text tag="schedule">By time of day</Text>
+        </Picker>
+        {st.bySchedule ? (
+          <ScheduleRows step={st} onChange={(schedule) => onChange({ ...st, schedule })} />
+        ) : (
+          <>
+            <MediaLine media={st.media} empty="Nothing chosen" />
+            <Button
+              title={st.media ? "Change item" : "Choose item"}
+              systemImage="music.note.list"
+              action={async () => {
+                const media = await pickMedia()
+                if (media) onChange({ ...st, media })
+              }}
+            />
+            <Toggle title="Shuffle" value={st.shuffle} onChanged={(v: boolean) => onChange({ ...st, shuffle: v })} />
+            <Toggle title="Loop" value={st.loop} onChanged={(v: boolean) => onChange({ ...st, loop: v })} />
+          </>
+        )}
+        <VStack alignment="leading" spacing={6}>
+          <Toggle title="Join music playing elsewhere" value={st.join !== false} onChanged={(v: boolean) => onChange({ ...st, join: v })} />
+          <Text font="caption" foregroundStyle="secondaryLabel">
+            {st.join !== false
+              ? "On: if another speaker is already playing, the chosen speakers join it and play what it plays. The music above is then ignored. It only starts when nothing is playing anywhere."
+              : "Off: music on other speakers is ignored and left alone. If no chosen speaker is playing, they start the music above."}
+          </Text>
+          <Text font="caption" foregroundStyle="secondaryLabel">If one of the chosen speakers is already playing, the others always join it, and the music above is not used.</Text>
+        </VStack>
+      </Section>
+      <Section
+        header={<Text>When it stops</Text>}
+        footer={<Text>{st.wholeGroup === false ? "Off: only the chosen speakers stop. Other speakers in their group keep playing." : "On: speakers you did not choose stop too, if they are grouped with a chosen one."}</Text>}
+      >
+        <Toggle title="Pause the whole group" value={st.wholeGroup !== false} onChanged={(v: boolean) => onChange({ ...st, wholeGroup: v ? undefined : false })} />
+      </Section>
+    </>
+  )
+}
+
 function whereHelp(st: PlayStep): string {
   if (st.where === "speakers") return st.action === "pause" ? "The speakers to pause." : "The first speaker leads the group."
   if (st.where === "allPlaying") return st.action === "toggle" ? "Pauses every playing group. The next run starts those again." : "Pauses every playing group."
@@ -162,7 +291,11 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
   function save() {
     if (step.type === "play") {
       if (step.where === "speakers" && step.speakers.length === 0) return void Dialog.alert({ title: "Incomplete", message: "Choose at least one speaker." })
-      if (startsMusic(step) && !step.keepCurrent && !step.media) return void Dialog.alert({ title: "Incomplete", message: "Choose something to play." })
+      if (step.action === "magic" && step.bySchedule) {
+        const entries = step.schedule ?? []
+        if (!entries.length || entries.some((e) => !e.media)) return void Dialog.alert({ title: "Incomplete", message: "Choose music for every time." })
+        if (new Set(entries.map((e) => e.from)).size < entries.length) return void Dialog.alert({ title: "Same time twice", message: "Give every entry its own start time." })
+      } else if (startsMusic(step) && !step.keepCurrent && !step.media) return void Dialog.alert({ title: "Incomplete", message: "Choose something to play." })
     }
     if (step.type === "volume" && step.where === "speakers" && step.speakers.length === 0) {
       return void Dialog.alert({ title: "Incomplete", message: "Choose at least one speaker." })
@@ -181,21 +314,29 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
   let form
   if (step.type === "play") {
     const st = step
-    const actions: PlayAction[] = canPlay ? ["play", "pause", "toggle"] : ["pause"]
-    form = (
+    const actions: PlayAction[] = canPlay ? ["play", "pause", "toggle", "magic"] : ["pause"]
+    const changeAction = (action: PlayAction) => {
+      if (action === "magic") return setStep(magicStep(st))
+      const where = action === "play" && st.where === "allPlaying" ? "playing" : st.where
+      setStep({ ...st, action, where, wholeGroup: st.action === "magic" ? undefined : st.wholeGroup, bySchedule: false })
+    }
+    const actionSection = (
+      <Section
+        footer={<Text>{!canPlay ? "Another step already plays, so this one can only pause." : st.action === "magic" ? "Turns the chosen speakers on or off, whatever the situation." : st.action === "toggle" ? "Pauses when the target is playing, otherwise starts it." : st.action === "play" ? "Always starts playing." : "Always pauses."}</Text>}
+      >
+        <Picker title="Action" pickerStyle="segmented" value={st.action} onChanged={(v: string) => changeAction(v as PlayAction)}>
+          {actions.map((a) => <Text key={a} tag={a}>{ACTION_LABEL[a]}</Text>)}
+        </Picker>
+      </Section>
+    )
+    form = st.action === "magic" ? (
       <>
-        <Section
-          footer={<Text>{!canPlay ? "Another step already plays, so this one can only pause." : st.action === "toggle" ? "Pauses when the target is playing, otherwise starts it." : st.action === "play" ? "Always starts playing." : "Always pauses."}</Text>}
-        >
-          <Picker
-            title="Action"
-            pickerStyle="segmented"
-            value={st.action}
-            onChanged={(v: string) => setStep({ ...st, action: v as PlayAction, where: v === "play" && st.where === "allPlaying" ? "playing" : st.where })}
-          >
-            {actions.map((a) => <Text key={a} tag={a}>{ACTION_LABEL[a]}</Text>)}
-          </Picker>
-        </Section>
+        {actionSection}
+        <MagicForm step={st} onChange={setStep} />
+      </>
+    ) : (
+      <>
+        {actionSection}
         <Section header={<Text>Where</Text>} footer={<Text>{whereHelp(st)}</Text>}>
           <Picker title="Target" pickerStyle="menu" value={st.where} onChanged={(v: string) => setStep({ ...st, where: v as PlayWhere })}>
             <Text tag="speakers">Chosen speakers</Text>

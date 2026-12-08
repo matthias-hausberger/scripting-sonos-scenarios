@@ -1,5 +1,5 @@
 import { cacheCover } from "./cover"
-import { playStep, playSteps, startsMusic, withMedia } from "./steps"
+import { entryAt, magicStep, musicAt, playStep, playSteps, startsMusic, withMedia } from "./steps"
 import { errorMessage, logger } from "./log"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
@@ -294,8 +294,42 @@ async function pauseGroups(step: PlayStep, groups: Group[]): Promise<string> {
   ].filter(Boolean).join("; ")
 }
 
+/**
+ * When every chosen speaker plays, they fall silent. Otherwise all of them end up playing: the silent ones join
+ * the music of a chosen speaker (or, unless `join` is off, any music), and without such music the item starts.
+ */
+async function runMagicStep(step: PlayStep, topology: SonosSpeaker[], opts: PlayOptions): Promise<string> {
+  const chosen = step.speakers.map((m) => ({ sp: speakerByUuid(topology, m.uuid), volume: m.volume }))
+  if (chosen.length === 0) throw new Error("No speakers selected")
+  const playing = await playingGroups(topology)
+  const has = (g: Group, uuid: string) => g.members.some((m) => m.uuid === uuid)
+  const silent = chosen.filter(({ sp }) => !playing.some((g) => has(g, sp.uuid)))
+
+  const own = playing.filter((g) => chosen.some(({ sp }) => has(g, sp.uuid)))
+  if (silent.length === 0) return pauseGroups(step, own)
+
+  const joinable = own.length ? own : step.join !== false ? playing : []
+  const target = joinable.find((g) => g.coordinator.uuid === getState().lastCoordinator) ?? joinable[0]
+  if (!target) {
+    const { media, shuffle, loop } = musicAt(step, new Date().getHours())
+    if (!media) throw new Error("Nothing chosen to play")
+    return playOnSpeakers(step.speakers, media, { shuffle, loop, exact: true, ...opts })
+  }
+
+  opts.onStatus?.("Grouping speakers…")
+  for (const { sp, volume } of silent) {
+    // Leaving first keeps the rest of a silent group together instead of dragging it along.
+    if (groupOf(topology, sp.uuid)!.members.length > 1) await sonos.leaveGroup(sp.ip)
+    if (volume !== null) await sonos.setVolume(sp.ip, volume)
+    await sonos.joinGroup(sp.ip, target.coordinator.uuid)
+  }
+  setLastCoordinator(target.coordinator.uuid)
+  return `Added ${silent.map(({ sp }) => sp.name).join(", ")} to ${groupLabel(target)}`
+}
+
 async function runPlayStep(step: PlayStep, opts: PlayOptions): Promise<string> {
   const topology = await refreshTopology(opts.allowScan ?? true, opts.onStatus)
+  if (step.action === "magic") return runMagicStep(step, topology, opts)
   const running = await runningTargets(step, topology)
 
   if (step.action === "pause" || (step.action === "toggle" && running.length > 0)) {
@@ -426,6 +460,54 @@ async function mediaFromCommand(link: unknown): Promise<MediaRef> {
   return media
 }
 
+/** An empty "media" counts as not given, so a Shortcut can pass a variable that may be empty. */
+const hasMedia = (cmd: Record<string, any>) => cmd.media !== undefined && String(cmd.media).trim() !== ""
+
+/**
+ * {"speakers":[…]} with "media", or "schedule":[{"from":6,"media":…,"shuffle":…,"loop":…}] by hour; "media" wins. "join" is on and
+ * "wholeGroup" off unless the command says otherwise.
+ */
+async function magicStepFromCommand(cmd: Record<string, any>): Promise<PlayStep> {
+  const speakers: SpeakerVolume[] = [cmd.speakers ?? []].flat().map(speakerFromCommand)
+  if (speakers.length === 0) throw new Error('Name the speakers ("speakers")')
+  // Only the link for the current hour is looked up.
+  const entry = entryAt<{ from: number; media?: unknown; shuffle?: unknown; loop?: unknown }>([cmd.schedule ?? []].flat(), new Date().getHours())
+  const link = hasMedia(cmd) ? cmd.media : entry?.media
+  return {
+    ...magicStep(playStep({ speakers, shuffle: (entry?.shuffle ?? cmd.shuffle) === true, loop: (entry?.loop ?? cmd.loop) === true })),
+    media: link === undefined ? undefined : await mediaFromCommand(link),
+    join: cmd.join !== false,
+    wholeGroup: cmd.wholeGroup === true ? undefined : false,
+  }
+}
+
+/**
+ * What a command may change about a scenario's play step, for this run only. "shuffle" and "loop" apply to every
+ * item; inside "schedule":[{"from":18,…}] only to the entry starting at that hour, which wins.
+ */
+function overridden(step: PlayStep, cmd: Record<string, any>): PlayStep {
+  const next = {
+    ...step,
+    shuffle: typeof cmd.shuffle === "boolean" ? cmd.shuffle : step.shuffle,
+    loop: typeof cmd.loop === "boolean" ? cmd.loop : step.loop,
+  }
+  if (step.action !== "magic") return next
+  const patches: any[] = [cmd.schedule ?? []].flat()
+  const unknown = patches.find((p) => !step.schedule?.some((e) => e.from === p?.from))
+  if (unknown) throw new Error(`No schedule entry from ${unknown.from}. Times: ${step.schedule?.map((e) => e.from).join(", ") || "none"}`)
+  const flag = (key: "shuffle" | "loop", from: number) => {
+    const value = patches.find((p) => p.from === from)?.[key] ?? cmd[key]
+    return typeof value === "boolean" ? value : undefined
+  }
+  return {
+    ...next,
+    schedule: step.schedule?.map((e) => ({ ...e, shuffle: flag("shuffle", e.from) ?? e.shuffle, loop: flag("loop", e.from) ?? e.loop })),
+    speakers: cmd.speakers === undefined ? step.speakers : [cmd.speakers].flat().map(speakerFromCommand),
+    join: typeof cmd.join === "boolean" ? cmd.join : step.join,
+    wholeGroup: typeof cmd.wholeGroup === "boolean" ? (cmd.wholeGroup ? undefined : false) : step.wholeGroup,
+  }
+}
+
 /** Play, pause or toggle described entirely by the command: {"speakers":[…]} or {"on":"playing"|"all"}, optionally with "media". */
 async function playStepFromCommand(cmd: Record<string, any>, action: PlayStep["action"]): Promise<PlayStep> {
   const on = String(cmd.on ?? "").toLowerCase()
@@ -434,7 +516,7 @@ async function playStepFromCommand(cmd: Record<string, any>, action: PlayStep["a
   const speakers: SpeakerVolume[] = where === "speakers" ? [cmd.speakers ?? []].flat().map(speakerFromCommand) : []
   if (where === "speakers" && speakers.length === 0) throw new Error('Name the speakers ("speakers") or use "on":"playing"')
   if (action === "play" && where === "allPlaying") throw new Error('"on":"all" only works with pause and toggle')
-  const media = cmd.media === undefined || action === "pause" ? undefined : await mediaFromCommand(cmd.media)
+  const media = !hasMedia(cmd) || action === "pause" ? undefined : await mediaFromCommand(cmd.media)
   return playStep({
     action,
     where,
@@ -705,7 +787,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   }
   log.info("Command", cmd)
 
-  const action = String(cmd.action ?? (cmd.id || cmd.scenario || cmd.media ? "play" : "list")).toLowerCase()
+  let action = String(cmd.action ?? (cmd.id || cmd.scenario || cmd.media ? "play" : "list")).toLowerCase()
   if (action === "list") {
     const list = s.scenarios.map((sc) => ({ id: sc.id, name: sc.name }))
     return { ok: true, message: JSON.stringify(list), data: list }
@@ -713,6 +795,13 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   if (action === "status") {
     const status = await getStatus(cmd.speaker === undefined ? undefined : bySpeaker(cmd.speaker), cmd.allowScan !== false)
     return { ok: true, message: JSON.stringify(status), data: status }
+  }
+  if (action === "magic") {
+    if (!cmd.id && !cmd.scenario) {
+      const step = await magicStepFromCommand(cmd)
+      return { ok: true, message: await runStep(step, { allowScan: cmd.allowScan !== false }), played: true }
+    }
+    action = "play"
   }
   const adHoc = !cmd.id && !cmd.scenario && (cmd.speakers !== undefined || cmd.on !== undefined || cmd.media !== undefined)
   if (adHoc && ["play", "pause", "stop", "toggle"].includes(action)) {
@@ -724,15 +813,11 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     const scenario = lookupScenario(cmd)
     if (!scenario) return { ok: false, message: `No scenario with id “${cmd.id ?? cmd.scenario}”. Available: ${s.scenarios.map((sc) => `${sc.name} (${sc.id})`).join(", ") || "none"}` }
     let chosen = scenario
-    if (cmd.media !== undefined) {
+    if (hasMedia(cmd)) {
       if (!playSteps(scenario).some(startsMusic)) return { ok: false, message: `Scenario “${scenario.name}” has no step that plays` }
       chosen = withMedia(scenario, await mediaFromCommand(cmd.media))
     }
-    const steps = chosen.steps.map((st) =>
-      st.type === "play"
-        ? { ...st, shuffle: typeof cmd.shuffle === "boolean" ? cmd.shuffle : st.shuffle, loop: typeof cmd.loop === "boolean" ? cmd.loop : st.loop }
-        : st,
-    )
+    const steps = chosen.steps.map((st) => (st.type === "play" ? overridden(st, cmd) : st))
     const message = await playScenario({ ...chosen, steps }, { allowScan: cmd.allowScan !== false })
     return { ok: true, message, played: steps.some((st) => st.type === "play" && startsMusic(st)) }
   }
@@ -766,5 +851,5 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     else await adjustVolume(np, action === "volume_up" ? VOLUME_STEP : -VOLUME_STEP)
     return { ok: true, message: `${action} on ${np.coordinatorName}` }
   }
-  return { ok: false, message: `Unknown action “${action}”. Use play, list, status, pause, toggle, next, previous, volume_up, volume_down, join, leave or volume.` }
+  return { ok: false, message: `Unknown action “${action}”. Use play, magic, list, status, pause, toggle, next, previous, volume_up, volume_down, join, leave or volume.` }
 }

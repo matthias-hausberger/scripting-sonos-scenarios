@@ -74,14 +74,26 @@ export interface SpeakerVolume {
 /** What a speaker joins: whatever plays, found by scanning the speakers, or the group a speaker is in when the step runs. */
 export type GroupTarget = { kind: "playing" } | { kind: "speaker"; uuid: string }
 
-export type PlayAction = "play" | "pause" | "toggle"
+export type PlayAction = "play" | "pause" | "toggle" | "magic"
 
 /** `playing` and `allPlaying` look at what plays when the step runs; `allPlaying` only pauses or toggles. */
 export type PlayWhere = "speakers" | "playing" | "allPlaying"
 
+/** Music for the time of day, from this hour (0–23) until the next entry. */
+export interface ScheduleEntry {
+  from: number
+  media?: MediaRef
+  /** Unset means as the step says. */
+  shuffle?: boolean
+  loop?: boolean
+}
+
 export interface PlayStep {
   type: "play"
-  /** `toggle` pauses when the target is playing and starts it otherwise. */
+  /**
+   * `toggle` pauses when the target is playing and starts it otherwise. `magic` makes the chosen speakers silent
+   * when all of them play, and makes all of them play otherwise.
+   */
   action: PlayAction
   where: PlayWhere
   /** For `where: "speakers"`; the first one leads the group. */
@@ -99,6 +111,11 @@ export interface PlayStep {
    * they leave the group and the others keep playing.
    */
   wholeGroup?: boolean
+  /** `magic`: unless false, silent speakers join music that already plays elsewhere. */
+  join?: boolean
+  /** `magic`: start the entry of `schedule` for the current hour instead of `media`. */
+  bySchedule?: boolean
+  schedule?: ScheduleEntry[]
 }
 
 export interface VolumeStep {

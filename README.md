@@ -78,6 +78,16 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
     - *What*: switch to a library item (with shuffle and loop), or continue the current music, optionally with an item for when there is nothing to continue.
     - For chosen speakers, *when it starts* (play, toggle): “Pause other speakers” pauses everything not selected and takes it out of the group.
     - For chosen speakers, *when it pauses* (pause, toggle): “Pause the whole group” (on by default) pauses every speaker of the group a chosen speaker plays in. Off, only the chosen speakers go silent: they leave the group and the others keep playing. Starting again does not put them back into that group.
+  - *Magic* (the fourth action of the Play step): one button for one or more chosen speakers. It also counts as the scenario’s playing step.
+
+    | Situation | Result |
+    | --- | --- |
+    | All chosen speakers play | They go silent (they leave a shared group; the others keep playing) |
+    | Some of them play | The silent ones join that music |
+    | Only other speakers play | The chosen speakers join that music |
+    | Nothing plays | The item starts, also right after a pause |
+
+    Music is either always the same item or **by time of day**: each entry applies from its hour until the next (before the first one the latest applies) and has its own shuffle and loop. Options: *Join music playing elsewhere* (on; off, the speakers start their own music) and *Pause the whole group* (off).
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
   - *Set or change volume*: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
@@ -99,6 +109,8 @@ In the app: open a scenario → **Create iOS Shortcut**. The config is copied to
 - Scenario with a different item: `{"action":"play","id":"sc-…","media":"https://open.spotify.com/album/…"}`. The link replaces what the scenario plays, for this run only.
 - Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. `action` can also be `pause` or `toggle`; with `"wholeGroup":false` they silence only the named speakers (these leave their group, the others keep playing). The play screen’s **Create iOS Shortcut** writes this config for you.
 - Commands without a scenario (names are speaker names, `to` / `on` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","on":"playing","change":-10}` (`"on":"all"` for everything that plays), `{"action":"volume","speakers":[{"name":"Kitchen","set":30},{"name":"Bath","set":15}]}`. The older `{"action":"volume","speaker":"all","change":-10}` still works.
+- Magic without a scenario: `{"action":"magic","speakers":["Pool Porch","Terrace"],"schedule":[{"from":6,"media":"https://open.spotify.com/playlist/…"},{"from":18,"media":"…","shuffle":true,"loop":true}]}`. `shuffle` and `loop` go into each entry, or next to `speakers` as the default. Use `"media"` instead of `schedule` for always the same item (`"media"` wins when both are there). `"join":false` and `"wholeGroup":true` change the options.
+- Magic scenario with overrides, for this run only: `{"action":"play","id":"sc-…","media":"<copied link>"}`; also `speakers`, `join`, `wholeGroup`, `shuffle`, `loop`. `shuffle` and `loop` apply to every item; for single schedule entries use their start hour, e.g. `"schedule":[{"from":18,"shuffle":false}]`, which wins over the outer value. An empty `"media"` is ignored. The link replaces what would be **started**; when the speakers join music that already plays, it is not used.
 - `list` returns the scenarios as JSON, `[{"id":"…","name":"…"}]`.
 - `{"action":"status","speaker":"Pool Porch"}` (name or uuid) or `status` for everything returns the live state as JSON, see [Status and if-then Shortcuts](#status-and-if-then-shortcuts).
 - `pause`, `toggle`, `next`, `previous`, `volume_up` and `volume_down` act on **one group only**: the one Now Playing shows (the playing group, preferring the one the app started last). Other groups keep playing. `{"action":"pause","scenario":"Name"}` pauses that scenario's group, `{"action":"pause","all":true}` pauses every group that is playing. Volume changes each speaker of the group by 1. The buttons of the widget and the Live Activity pass the group they were drawn for, so a press never reaches another group.
