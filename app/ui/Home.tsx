@@ -15,11 +15,21 @@ const SHELF_SIZE = 10
 
 function LibraryList({ title, kinds }: { title: string; kinds: MediaKind[] }) {
   const s = useStore()
+  const { toast, show } = useToast()
   const [query, setQuery] = useState("")
   const search = query.trim().toLowerCase()
   const items = byLastPlayed(s.library).filter((m) => kinds.includes(m.kind) && `${m.name} ${m.owner ?? ""}`.toLowerCase().includes(search))
+
+  async function add() {
+    const added = await addMedia()
+    if (added) show(`Saved “${added.name}”`)
+  }
+
   return (
-    <List navigationTitle={title} navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
+    <List navigationTitle={title} navigationBarTitleDisplayMode="inline" toast={toast} searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
+      <Section>
+        <Button title="Add" systemImage="plus" action={add} />
+      </Section>
       {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
       {items.map((m) => <MediaRow key={m.uri} media={m} onTap={() => openMedia(m)} />)}
     </List>
@@ -33,6 +43,9 @@ function ScenarioList() {
   const items = byLastRun(s.scenarios).filter((sc) => `${sc.name} ${describeScenario(sc)}`.toLowerCase().includes(search))
   return (
     <List navigationTitle="Scenarios" navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
+      <Section>
+        <Button title="Add" systemImage="plus" action={() => newScenario()} />
+      </Section>
       {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
       {items.map((sc) => (
         <Button key={sc.id} action={() => openScenario(sc)}>
@@ -118,6 +131,7 @@ function HomeTab() {
               {byLastRun(s.scenarios).slice(0, SHELF_SIZE).map((sc) => (
                 <MediaCard key={sc.id} media={coverOf(sc)} icon="slider.horizontal.3" title={sc.name} subtitle={describeScenario(sc)} onTap={() => openScenario(sc)} />
               ))}
+              <AddCard label="Add scenario" onTap={() => newScenario()} />
             </Shelf>
           ) : s.library.length > 0 ? (
             <VStack padding={{ horizontal: 20 }}>

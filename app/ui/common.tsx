@@ -1,4 +1,4 @@
-import { Button, Device, HStack, Image, LazyVGrid, Navigation, NavigationLink, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
+import { Button, HStack, Image, Navigation, NavigationLink, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
 import { loadCover } from "../lib/cover"
 import { MediaKind, MediaRef } from "../lib/types"
@@ -109,11 +109,8 @@ export function Cover({ url, file, size = 44, radius = 8, icon = "music.note" }:
   )
 }
 
-/** Cover edge length for the two-column grid on Home (20 pt margins, 14 pt gap). */
-const GRID_SIZE = Math.floor((Device.screen.width - 40 - 14) / 2)
-
-/** Large tappable card for the two-column grid (Sonos home style). */
-export function MediaCard({ media, title, subtitle, onTap, size = GRID_SIZE, icon }: { media?: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number; icon?: string }) {
+/** Large tappable card for horizontal rows (Sonos home style). */
+export function MediaCard({ media, title, subtitle, onTap, size = 150, icon }: { media?: MediaRef; title?: string; subtitle?: string; onTap: () => void; size?: number; icon?: string }) {
   return (
     <Button action={onTap} buttonStyle="plain">
       <VStack alignment="leading" spacing={6} frame={{ width: size }}>
@@ -125,8 +122,8 @@ export function MediaCard({ media, title, subtitle, onTap, size = GRID_SIZE, ico
   )
 }
 
-/** The “+” tile at the end of a grid. */
-export function AddCard({ label, onTap, size = GRID_SIZE }: { label: string; onTap: () => void; size?: number }) {
+/** The “+” tile at the end of a row. */
+export function AddCard({ label, onTap, size = 150 }: { label: string; onTap: () => void; size?: number }) {
   return (
     <Button action={onTap} buttonStyle="plain">
       <VStack alignment="leading" spacing={6} frame={{ width: size }}>
@@ -145,7 +142,7 @@ export function AddCard({ label, onTap, size = GRID_SIZE }: { label: string; onT
   )
 }
 
-/** Title plus a two-column grid. With `destination` the title opens it. */
+/** Title plus a horizontally scrolling row. With `destination` the title opens it. */
 export function Shelf({ title, destination, children }: { title: string; destination?: any; children: any }) {
   const heading = (
     <HStack spacing={6} padding={{ horizontal: 20 }}>
@@ -156,9 +153,11 @@ export function Shelf({ title, destination, children }: { title: string; destina
   return (
     <VStack alignment="leading" spacing={10}>
       {destination ? <NavigationLink destination={destination} buttonStyle="plain">{heading}</NavigationLink> : heading}
-      <LazyVGrid columns={[{ size: { type: "flexible" } }, { size: { type: "flexible" } }]} alignment="leading" spacing={14} padding={{ horizontal: 20 }}>
-        {children}
-      </LazyVGrid>
+      <ScrollView axes="horizontal" scrollIndicator="hidden">
+        <HStack alignment="top" spacing={14} padding={{ horizontal: 20 }}>
+          {children}
+        </HStack>
+      </ScrollView>
     </VStack>
   )
 }
