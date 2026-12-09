@@ -39,6 +39,21 @@ async function present(element: any, fullScreen = false) {
   await Navigation.present({ element, modalPresentationStyle: fullScreen ? "fullScreen" : "pageSheet" })
 }
 
+const INSTANCE_KEY = "v2.appInstance"
+
+/**
+ * Only one copy of the app stays open: the newest one wins, as with a `run_single` URL. This also covers starts
+ * that do not use such a URL.
+ */
+function closeOlderInstances() {
+  const id = String(Math.random())
+  Storage.set(INSTANCE_KEY, id)
+  setInterval(() => {
+    const newest = Storage.get<string>(INSTANCE_KEY)
+    if (newest && newest !== id) Script.exit()
+  }, 500)
+}
+
 async function run() {
   const params = Script.queryParameters ?? {}
   if (params.scenario || params.action) {
@@ -55,6 +70,8 @@ async function run() {
     Script.exit()
     return
   }
+
+  closeOlderInstances()
 
   if (typeof params.import === "string") {
     // Opened from a share link (AirDrop, Messages, QR): show what it contains, then continue to the app.
