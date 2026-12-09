@@ -3,10 +3,10 @@
 
 import { Script } from "scripting"
 import { errorMessage, logger } from "./log"
-import { getState, saveMedia, saveScenario } from "./store"
+import { getState, saveMedia, saveScenario, saveSchedule } from "./store"
 import { mediaOf } from "./steps"
 import { publicInfo } from "./spotify"
-import { MediaRef, Scenario } from "./types"
+import { MediaRef, Scenario, Schedule } from "./types"
 
 const log = logger("share")
 
@@ -16,16 +16,19 @@ export interface Bundle {
   created: number
   scenarios: Scenario[]
   library: MediaRef[]
+  /** Global schedules the scenarios use. */
+  schedules?: Schedule[]
 }
 
 export function bundleForScenario(sc: Scenario): Bundle {
   const library = mediaOf(sc)
-  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: [sc], library }
+  const schedules = getState().schedules.filter((x) => sc.steps.some((s) => s.type === "play" && s.scheduleId === x.id))
+  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: [sc], library, schedules }
 }
 
 export function bundleAll(): Bundle {
   const s = getState()
-  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: s.scenarios, library: s.library }
+  return { format: "sonos-scenarios", version: 1, created: Date.now(), scenarios: s.scenarios, library: s.library, schedules: s.schedules }
 }
 
 function toBase64Url(text: string): string {
@@ -67,7 +70,7 @@ export function parseBundle(input: string): Bundle | null {
 export type PlanStatus = "new" | "update" | "same" | "older"
 
 export interface PlanItem {
-  kind: "scenario" | "media"
+  kind: "scenario" | "media" | "schedule"
   name: string
   status: PlanStatus
 }
@@ -86,6 +89,10 @@ function compare(incoming: number | undefined, local: number | undefined): PlanS
 export function planImport(b: Bundle): ImportPlan {
   const s = getState()
   const items: PlanItem[] = []
+  for (const schedule of b.schedules ?? []) {
+    const local = s.schedules.find((x) => x.id === schedule.id)
+    items.push({ kind: "schedule", name: schedule.name, status: local ? compare(schedule.updatedAt, local.updatedAt) : "new" })
+  }
   for (const sc of b.scenarios) {
     const local = s.scenarios.find((x) => x.id === sc.id)
     items.push({ kind: "scenario", name: sc.name, status: local ? compare(sc.updatedAt, local.updatedAt) : "new" })
@@ -105,6 +112,16 @@ export async function applyImport(b: Bundle): Promise<number> {
     let item = m
     if (!item.imageUrl) item = { ...item, imageUrl: (await publicInfo(item.uri))?.imageUrl }
     saveMedia(item)
+    applied++
+  }
+  // Before the scenarios, which copy their entries.
+  for (const schedule of b.schedules ?? []) {
+    const local = getState().schedules.find((x) => x.id === schedule.id)
+    if (local && compare(schedule.updatedAt, local.updatedAt) !== "update") continue
+    let name = schedule.name
+    const clash = (n: string) => getState().schedules.some((x) => x.id !== schedule.id && x.name.trim().toLowerCase() === n.trim().toLowerCase())
+    for (let i = 2; clash(name); i++) name = `${schedule.name} (${i})`
+    saveSchedule({ ...schedule, name }, false)
     applied++
   }
   for (const sc of b.scenarios) {

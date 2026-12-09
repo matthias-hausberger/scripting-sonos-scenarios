@@ -1,6 +1,6 @@
 // Pure helpers on scenario data (no dependency on the store).
 
-import { MediaRef, PlayStep, Scenario, ScheduleEntry } from "./types"
+import { MediaRef, PlayStep, Scenario, Schedule, ScheduleEntry } from "./types"
 
 export function playStep(patch: Partial<PlayStep> = {}): PlayStep {
   return { type: "play", action: "play", where: "speakers", speakers: [], keepCurrent: false, shuffle: false, loop: false, pauseOthers: false, ...patch }
@@ -25,6 +25,18 @@ export function upgradeScenario(sc: Scenario): Scenario {
       if (s.type !== "play" || s.action) return s
       const { onPlaying, ...rest } = s
       return playStep({ ...rest, where: onPlaying ? "playing" : "speakers" })
+    }),
+  }
+}
+
+/** Copies the entries of global schedules into the steps that use them. */
+export function linkSchedules(sc: Scenario, schedules: Schedule[]): Scenario {
+  return {
+    ...sc,
+    steps: sc.steps.map((s) => {
+      if (s.type !== "play" || s.scheduleId === undefined) return s
+      const shared = schedules.find((x) => x.id === s.scheduleId)
+      return shared ? { ...s, bySchedule: true, schedule: shared.entries } : s
     }),
   }
 }
@@ -71,7 +83,7 @@ export function withoutScheduled(sc: Scenario, uri: string): Scenario {
 
 /** True when removing the item leaves a step of the scenario with nothing to play. */
 export function dependsOn(sc: Scenario, uri: string): boolean {
-  return playSteps(sc).filter(startsMusic).some((s) => {
+  return playSteps(sc).filter((s) => startsMusic(s) && s.scheduleId === undefined).some((s) => {
     const items = stepMedia(s)
     return items.length > 0 && items.every((m) => m.uri === uri)
   })
@@ -94,5 +106,5 @@ export function startingMedia(sc: Scenario, media: MediaRef): Scenario {
 
 /** The scenario playing `media` instead of its own item. Meant for a single run, not for saving. */
 export function withMedia(sc: Scenario, media: MediaRef): Scenario {
-  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, ...musicAt(s, new Date().getHours()), media, keepCurrent: false, bySchedule: false } : s)) }
+  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, ...musicAt(s, new Date().getHours()), media, keepCurrent: false, bySchedule: false, scheduleId: undefined } : s)) }
 }

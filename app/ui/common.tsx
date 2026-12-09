@@ -211,3 +211,18 @@ export function presentSheet<T = void>(element: any, fullScreen = false): Promis
     modalPresentationStyle: fullScreen ? "fullScreen" : "pageSheet",
   }) as Promise<T | undefined>
 }
+
+/** Cover, name and kind of the chosen item. */
+export function MediaLine({ media, empty }: { media?: MediaRef; empty: string }) {
+  if (!media) return <Text foregroundStyle="secondaryLabel">{empty}</Text>
+  return (
+    <HStack>
+      <Cover url={media.imageUrl} size={48} />
+      <VStack alignment="leading">
+        <Text foregroundStyle="label">{media.name}</Text>
+        <Text font="caption" foregroundStyle="secondaryLabel">{KIND_LABEL[media.kind]}</Text>
+      </VStack>
+      <Spacer />
+    </HStack>
+  )
+}

@@ -8,6 +8,7 @@ import { byLastPlayed, deleteScenario, getState, newId, saveScenario, useStore }
 import { MediaRef, Scenario, Step } from "../lib/types"
 import { addMedia } from "./AddMedia"
 import { BusyRow, Cover, KIND_LABEL, MediaRow, Prompt, SHORTCUT_URL, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
+import { SchedulesLink } from "./Schedules"
 import { openSettings } from "./Settings"
 import { STEP_ICON, STEP_LABEL, editStep, stepIcon } from "./StepEditor"
 
@@ -210,6 +211,9 @@ export function ScenariosTab() {
           </Button>
         </Section>
       ) : null}
+      <Section header={<Text>Advanced</Text>} footer={<Text>Music by time of day that several scenarios share.</Text>}>
+        <SchedulesLink />
+      </Section>
       <Section footer={<Text>An alternative to a scenario: define a single action and put its config straight into an iOS Shortcut or NFC automation, or ask for status info to branch on.</Text>}>
         <Menu title="Create iOS Shortcut directly" systemImage="plus.app" font="subheadline">
           {STEP_TYPES.map((t) => <Button key={t} title={STEP_LABEL[t]} systemImage={STEP_ICON[t]} action={() => directShortcut(t)} />)}

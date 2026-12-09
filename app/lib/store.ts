@@ -1,7 +1,7 @@
 import { useEffect, useState } from "scripting"
 import { setVerbose } from "./log"
-import { dependsOn, upgradeScenario, withoutScheduled } from "./steps"
-import { MediaRef, Scenario, Settings, SonosFavorite, SonosSpeaker } from "./types"
+import { dependsOn, linkSchedules, upgradeScenario, withoutScheduled } from "./steps"
+import { MediaRef, Scenario, Schedule, Settings, SonosFavorite, SonosSpeaker } from "./types"
 
 export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
 
@@ -22,6 +22,7 @@ export function defaultSettings(): Settings {
 export interface State {
   settings: Settings
   scenarios: Scenario[]
+  schedules: Schedule[]
   /** Saved Spotify playlists, albums and songs. */
   library: MediaRef[]
   speakers: SonosSpeaker[]
@@ -39,6 +40,7 @@ const K = {
   settings: "v2.settings",
   scenarios: "v3.scenarios",
   library: "v2.library",
+  schedules: "v1.schedules",
   speakers: "v2.speakers",
   speakersScannedAt: "v2.speakersScannedAt",
   favorites: "v2.favorites",
@@ -51,6 +53,7 @@ function emptyState(): State {
   return {
     settings: defaultSettings(),
     scenarios: [],
+    schedules: [],
     library: [],
     speakers: [],
     speakersScannedAt: null,
@@ -71,10 +74,12 @@ function emit() {
 
 export function init(spotifyConnected: boolean) {
   const stored = Storage.get<Partial<Settings>>(K.settings)
+  const schedules = Storage.get<Schedule[]>(K.schedules) ?? []
   state = {
     settings: { ...defaultSettings(), ...(stored ?? {}) },
+    schedules,
     // Fields added later get defaults, so older saved scenarios keep working.
-    scenarios: (Storage.get<Scenario[]>(K.scenarios) ?? []).map(upgradeScenario),
+    scenarios: (Storage.get<Scenario[]>(K.scenarios) ?? []).map((sc) => linkSchedules(upgradeScenario(sc), schedules)),
     library: Storage.get<MediaRef[]>(K.library) ?? [],
     speakers: Storage.get<SonosSpeaker[]>(K.speakers) ?? [],
     speakersScannedAt: Storage.get<number>(K.speakersScannedAt),
@@ -155,7 +160,7 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 }
 
 export function saveScenario(scenario: Scenario, stamp = true) {
-  const next = { ...upgradeScenario(scenario), updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
+  const next = { ...linkSchedules(upgradeScenario(scenario), state.schedules), updatedAt: stamp ? Date.now() : scenario.updatedAt ?? Date.now() }
   state = { ...state, scenarios: upsert(state.scenarios, next) }
   persist(K.scenarios, state.scenarios)
   emit()
@@ -165,6 +170,27 @@ export function deleteScenario(id: string) {
   state = { ...state, scenarios: state.scenarios.filter((sc) => sc.id !== id) }
   persist(K.scenarios, state.scenarios)
   emit()
+}
+
+/** Saves a global schedule and updates the scenarios that use it. */
+export function saveSchedule(schedule: Schedule, stamp = true): Schedule {
+  const next = { ...schedule, updatedAt: stamp ? Date.now() : schedule.updatedAt ?? Date.now() }
+  const schedules = upsert(state.schedules, next)
+  state = { ...state, schedules, scenarios: state.scenarios.map((sc) => linkSchedules(sc, schedules)) }
+  persist(K.schedules, schedules)
+  persist(K.scenarios, state.scenarios)
+  emit()
+  return next
+}
+
+export function deleteSchedule(id: string) {
+  state = { ...state, schedules: state.schedules.filter((x) => x.id !== id) }
+  persist(K.schedules, state.schedules)
+  emit()
+}
+
+export function scenariosUsing(scheduleId: string): Scenario[] {
+  return state.scenarios.filter((sc) => sc.steps.some((s) => s.type === "play" && s.action !== "pause" && s.scheduleId === scheduleId))
 }
 
 const scenarioRuns = () => Storage.get<Record<string, number>>(K.scenarioRuns) ?? {}
@@ -201,7 +227,8 @@ export function byLastPlayed(list: MediaRef[]): MediaRef[] {
 
 /** Removes a library item and the scenarios that have nothing else to play; schedules only lose its entries. */
 export function removeMedia(uri: string) {
-  state = { ...state, library: state.library.filter((m) => m.uri !== uri), scenarios: state.scenarios.filter((sc) => !dependsOn(sc, uri)).map((sc) => withoutScheduled(sc, uri)) }
+  state = { ...state, library: state.library.filter((m) => m.uri !== uri), scenarios: state.scenarios.filter((sc) => !dependsOn(sc, uri)).map((sc) => withoutScheduled(sc, uri)), schedules: state.schedules.map((x) => ({ ...x, entries: x.entries.filter((e) => e.media?.uri !== uri) })) }
+  persist(K.schedules, state.schedules)
   persist(K.library, state.library)
   persist(K.scenarios, state.scenarios)
   emit()

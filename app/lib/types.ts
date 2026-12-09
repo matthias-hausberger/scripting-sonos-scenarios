@@ -88,6 +88,15 @@ export interface ScheduleEntry {
   loop?: boolean
 }
 
+/** Music by time of day that several scenarios share. */
+export interface Schedule {
+  id: string
+  /** Milliseconds; the newer version wins when something is imported again. */
+  updatedAt?: number
+  name: string
+  entries: ScheduleEntry[]
+}
+
 export interface PlayStep {
   type: "play"
   /**
@@ -113,9 +122,11 @@ export interface PlayStep {
   wholeGroup?: boolean
   /** `magic`: unless false, silent speakers join music that already plays elsewhere. */
   join?: boolean
-  /** `magic`: start the entry of `schedule` for the current hour instead of `media`. */
+  /** Start the entry of `schedule` for the current hour instead of `media`. */
   bySchedule?: boolean
   schedule?: ScheduleEntry[]
+  /** The global schedule used; `schedule` is then a copy of its entries. Empty while none is chosen. */
+  scheduleId?: string
 }
 
 export interface VolumeStep {

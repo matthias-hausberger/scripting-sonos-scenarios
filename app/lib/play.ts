@@ -371,13 +371,14 @@ async function runPlayStep(step: PlayStep, opts: PlayOptions): Promise<string> {
     return pauseGroups(step, running)
   }
 
-  const options: PlayOptions = { shuffle: step.shuffle, loop: step.loop, keepCurrent: step.keepCurrent, ...opts }
-  if (step.where === "speakers") return playOnSpeakers(step.speakers, step.media, { pauseOthers: step.pauseOthers, ...options })
+  const { media, shuffle, loop } = musicAt(step, new Date().getHours())
+  const options: PlayOptions = { shuffle, loop, keepCurrent: step.keepCurrent, ...opts }
+  if (step.where === "speakers") return playOnSpeakers(step.speakers, media, { pauseOthers: step.pauseOthers, ...options })
 
   const targets = running.length ? running : await pausedTargets(step.where, topology)
   if (targets.length === 0) throw new Error("Nothing is playing or paused")
   const messages: string[] = []
-  for (const g of targets) messages.push(await playOnSpeakers(leaderFirst(g), step.media, options))
+  for (const g of targets) messages.push(await playOnSpeakers(leaderFirst(g), media, options))
   return messages.join("; ")
 }
 
@@ -498,21 +499,36 @@ async function mediaFromCommand(link: unknown): Promise<MediaRef> {
 const hasLink = (value: unknown) => value !== undefined && String(value).trim() !== ""
 const hasMedia = (cmd: Record<string, any>) => hasLink(cmd.media)
 
+/** The entry of the command's "schedule" for the current hour, and the link to play: "media" wins. */
+function scheduledNow(cmd: Record<string, any>) {
+  const entry = entryAt<{ from: number; media?: unknown; shuffle?: unknown; loop?: unknown }>([cmd.schedule ?? []].flat(), new Date().getHours())
+  return { entry, link: hasMedia(cmd) ? cmd.media : entry?.media }
+}
+
+/** The fields of a step that uses the global schedule a command names (id or name) as "globalSchedule". */
+function globalScheduleFromCommand(cmd: Record<string, any>): Partial<PlayStep> {
+  if (!hasLink(cmd.globalSchedule) || hasMedia(cmd)) return {}
+  const key = String(cmd.globalSchedule).trim().toLowerCase()
+  const all = getState().schedules
+  const found = all.find((x) => x.id.toLowerCase() === key) ?? all.find((x) => x.name.toLowerCase() === key)
+  if (!found) throw new Error(`No schedule “${cmd.globalSchedule}”. Available: ${all.map((x) => x.name).join(", ") || "none"}`)
+  return { scheduleId: found.id, bySchedule: true, schedule: found.entries }
+}
+
 /**
- * {"speakers":[…]} with "media", or "schedule":[{"from":6,"media":…,"shuffle":…,"loop":…}] by hour; "media" wins. "join" is on and
+ * {"speakers":[…]} with "media", "globalSchedule", or "schedule":[{"from":6,"media":…,"shuffle":…,"loop":…}] by hour; "media" wins. "join" is on and
  * "wholeGroup" off unless the command says otherwise.
  */
 async function magicStepFromCommand(cmd: Record<string, any>): Promise<PlayStep> {
   const speakers: SpeakerVolume[] = [cmd.speakers ?? []].flat().map(speakerFromCommand)
   if (speakers.length === 0) throw new Error('Name the speakers ("speakers")')
-  // Only the link for the current hour is looked up.
-  const entry = entryAt<{ from: number; media?: unknown; shuffle?: unknown; loop?: unknown }>([cmd.schedule ?? []].flat(), new Date().getHours())
-  const link = hasMedia(cmd) ? cmd.media : entry?.media
+  const { entry, link } = scheduledNow(cmd)
   return {
     ...magicStep(playStep({ speakers, shuffle: (entry?.shuffle ?? cmd.shuffle) === true, loop: (entry?.loop ?? cmd.loop) === true })),
     media: link === undefined ? undefined : await mediaFromCommand(link),
     join: cmd.join !== false,
     wholeGroup: cmd.wholeGroup === true ? undefined : false,
+    ...globalScheduleFromCommand(cmd),
   }
 }
 
@@ -526,7 +542,8 @@ function overridden(step: PlayStep, cmd: Record<string, any>): PlayStep {
     shuffle: typeof cmd.shuffle === "boolean" ? cmd.shuffle : step.shuffle,
     loop: typeof cmd.loop === "boolean" ? cmd.loop : step.loop,
   }
-  if (step.action !== "magic") return next
+  const magic = step.action === "magic"
+  if (!magic && !step.bySchedule) return next
   const patches: any[] = [cmd.schedule ?? []].flat()
   const unknown = patches.find((p) => !step.schedule?.some((e) => e.from === p?.from))
   if (unknown) throw new Error(`No schedule entry from ${unknown.from}. Times: ${step.schedule?.map((e) => e.from).join(", ") || "none"}`)
@@ -534,9 +551,11 @@ function overridden(step: PlayStep, cmd: Record<string, any>): PlayStep {
     const value = patches.find((p) => p.from === from)?.[key] ?? cmd[key]
     return typeof value === "boolean" ? value : undefined
   }
+  const schedule = step.schedule?.map((e) => ({ ...e, shuffle: flag("shuffle", e.from) ?? e.shuffle, loop: flag("loop", e.from) ?? e.loop }))
+  if (!magic) return { ...next, schedule }
   return {
     ...next,
-    schedule: step.schedule?.map((e) => ({ ...e, shuffle: flag("shuffle", e.from) ?? e.shuffle, loop: flag("loop", e.from) ?? e.loop })),
+    schedule,
     speakers: cmd.speakers === undefined ? step.speakers : [cmd.speakers].flat().map(speakerFromCommand),
     join: typeof cmd.join === "boolean" ? cmd.join : step.join,
     wholeGroup: typeof cmd.wholeGroup === "boolean" ? (cmd.wholeGroup ? undefined : false) : step.wholeGroup,
@@ -551,15 +570,19 @@ async function playStepFromCommand(cmd: Record<string, any>, action: PlayStep["a
   const speakers: SpeakerVolume[] = where === "speakers" ? [cmd.speakers ?? []].flat().map(speakerFromCommand) : []
   if (where === "speakers" && speakers.length === 0) throw new Error('Name the speakers ("speakers") or use "on":"playing"')
   if (action === "play" && where === "allPlaying") throw new Error('"on":"all" only works with pause and toggle')
-  const media = !hasMedia(cmd) || action === "pause" ? undefined : await mediaFromCommand(cmd.media)
+  // Only the link for the current hour is looked up.
+  const { entry, link } = scheduledNow(cmd)
+  const media = !hasLink(link) || action === "pause" ? undefined : await mediaFromCommand(link)
+  const shared = action === "pause" ? {} : globalScheduleFromCommand(cmd)
   return playStep({
+    ...shared,
     action,
     where,
     speakers,
     media,
-    keepCurrent: !media || cmd.keepCurrent === true,
-    shuffle: cmd.shuffle === true,
-    loop: cmd.loop === true,
+    keepCurrent: (!media && !shared.scheduleId) || cmd.keepCurrent === true,
+    shuffle: (entry?.shuffle ?? cmd.shuffle) === true,
+    loop: (entry?.loop ?? cmd.loop) === true,
     pauseOthers: cmd.pauseOthers === true,
     wholeGroup: cmd.wholeGroup === false ? false : undefined,
   })
@@ -848,7 +871,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   const adHoc = !cmd.id && !cmd.scenario && (cmd.speakers !== undefined || cmd.on !== undefined || cmd.media !== undefined)
   if (adHoc && ["play", "pause", "stop", "toggle"].includes(action)) {
     const step = await playStepFromCommand(cmd, action === "stop" ? "pause" : playNow && action === "toggle" ? "play" : (action as PlayStep["action"]))
-    const requested = step.action === "play" && !!step.media && !step.keepCurrent
+    const requested = step.action === "play" && hasMedia(cmd) && !step.keepCurrent
     const message = await runStep(step, { allowScan: cmd.allowScan !== false, requested })
     return { ok: true, message, played: startsMusic(step) }
   }

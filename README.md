@@ -72,10 +72,12 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 ## Concepts
 
 - **Library:** saved Spotify playlists, albums and songs (Home tab), the last played first. Home shows 10 per shelf (scenarios: last run or saved first); a shelf title opens the full, searchable list.
+- **Global schedule:** a named list of music by time of day (Scenarios tab → *Global Schedules*), shared by any number of scenarios. A play, toggle or magic step can use one instead of a single item; changing it applies to all of them. Entries may fix shuffle and loop, otherwise the step decides. Shared scenarios take their schedules along. In Shortcut JSON, `"globalSchedule":"<name or id>"` replaces `"media"`.
 - **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
   - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
     - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
-    - *What*: switch to a library item (with shuffle and loop), or continue the current music, optionally with an item for when there is nothing to continue.
+    - *What*: the chosen music. With *Continue current music if there is any* (off by default), music the speakers still have loaded, for example paused earlier, resumes instead; the chosen music, then optional, only starts when there is nothing to resume.
+    - *Source* (also for Magic): a **specific item** (with shuffle and loop), or **by time of day**: each entry applies from its hour until the next (before the first one the latest applies). The times are either the scenario’s own or, via *Choose global schedule*, a global schedule.
     - For chosen speakers, *when it starts* (play, toggle): “Pause other speakers” pauses everything not selected and takes it out of the group.
     - For chosen speakers, *when it pauses* (pause, toggle): “Pause the whole group” (on by default) pauses every speaker of the group a chosen speaker plays in. Off, only the chosen speakers go silent: they leave the group and the others keep playing. Starting again does not put them back into that group.
   - *Magic* (the fourth action of the Play step): one button for one or more chosen speakers. It also counts as the scenario’s playing step.
@@ -87,7 +89,7 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
     | Only other speakers play | The chosen speakers join that music |
     | Nothing plays | The item starts, also right after a pause |
 
-    Music is either always the same item or **by time of day**: each entry applies from its hour until the next (before the first one the latest applies) and has its own shuffle and loop. Options: *Join music playing elsewhere* (on; off, the speakers start their own music) and *Pause the whole group* (off).
+    The music source is the same as above. Options: *Join music playing elsewhere* (on; off, the speakers start their own music) and *Pause the whole group* (off).
   - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
   - *Remove speaker from its group*.
   - *Set or change volume*: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
@@ -199,7 +201,7 @@ app/                    the Scripting script (what gets packaged and synced)
   lib/play.ts           playback, now playing, volume and Shortcut commands
   lib/log.ts            debug log
   lib/queue.ts          runs one scenario at a time
-  ui/                   screens (Home and Scenarios tabs, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
+  ui/                   screens (Home and Scenarios tabs, global schedules, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
 scripts/dev.mjs         pnpm dev: mirror app/ and run scripting-cli start
 scripts/cli.mjs         pnpm cli <args>: scripting-cli inside the dev workspace
 scripts/package.sh      pnpm package: build dist/Sonos Scenarios.scripting
