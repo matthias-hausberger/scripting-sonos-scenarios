@@ -2,17 +2,27 @@
 
 import { getState, speakerName } from "./store"
 import { webUrl } from "./spotify"
-import { playStep, startsMusic } from "./steps"
-import { PlayStep, PlayWhere, Schedule, ScheduleEntry, Scenario, SpeakerVolume, Step, VolumeStep } from "./types"
+import { entryMedia, playStep, startsMusic } from "./steps"
+import { MediaRef, PlayStep, PlayWhere, Schedule, ScheduleEntry, Scenario, SpeakerVolume, Step, VolumeStep } from "./types"
 
 export { coverOf, mediaUrisOf, playSteps } from "./steps"
 
 export const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`
 
+function describeMediaList(source: { media?: MediaRef; items?: MediaRef[] }): string {
+  const items = entryMedia(source)
+  if (items.length === 0) return "nothing chosen"
+  if (items.length === 1) return `“${items[0].name}”`
+  return `random (${items.map((m) => `“${m.name}”`).join(", ")})`
+}
+
 function describeEntries(entries: ScheduleEntry[], defaults: { shuffle?: boolean; loop?: boolean } = {}): string {
   const how = (e: ScheduleEntry) => `${e.shuffle ?? defaults.shuffle ? " (shuffle)" : ""}${e.loop ?? defaults.loop ? " (loop)" : ""}`
   const sorted = [...entries].sort((a, b) => a.from - b.from)
-  return sorted.map((e) => `from ${hourLabel(e.from)} ${e.media ? `“${e.media.name}”${how(e)}` : "nothing chosen"}`).join(", ") || "nothing chosen"
+  return sorted.map((e) => {
+    const items = entryMedia(e)
+    return `from ${hourLabel(e.from)} ${items.length ? `${describeMediaList(e)}${how(e)}` : "nothing chosen"}`
+  }).join(", ") || "nothing chosen"
 }
 
 export const describeSchedule = (schedule: Schedule) => describeEntries(schedule.entries)
@@ -22,13 +32,17 @@ function describeItem(step: PlayStep): string {
     const shared = getState().schedules.find((x) => x.id === step.scheduleId)
     return shared ? `schedule “${shared.name}”` : step.schedule?.length ? describeEntries(step.schedule, step) : "no schedule chosen"
   }
-  if (!step.bySchedule) return step.media ? `“${step.media.name}”` : "nothing chosen"
+  if (!step.bySchedule) return describeMediaList(step)
   return describeEntries(step.schedule ?? [], step)
 }
 
 /** What a magic step does with its current options, one case per entry. */
 export function magicRules(step: PlayStep): { when: string; then: string }[] {
-  const start = step.bySchedule ? "the music for the current time of day starts" : "the chosen item starts from the beginning"
+  const start = step.bySchedule
+    ? "the music for the current time of day starts"
+    : entryMedia(step).length > 1
+      ? "one of the chosen items starts at random"
+      : "the chosen item starts from the beginning"
   return [
     {
       when: "If all chosen speakers are playing",
@@ -75,8 +89,9 @@ function describePlay(step: PlayStep): string {
   }
   if (step.action === "pause") return `Pause ${only ? "only " : ""}${where}`
   const item = describeItem(step)
-  const content = !step.keepCurrent ? item : step.media || step.bySchedule ? `current music, or ${item}` : "current music"
-  const flags = `${step.shuffle && step.media && !step.bySchedule ? ", shuffle" : ""}${step.loop && step.media && !step.bySchedule ? ", loop" : ""}${step.pauseOthers && step.where === "speakers" ? ", pause others" : ""}${step.action === "toggle" && only ? ", pausing only these" : ""}`
+  const hasItems = entryMedia(step).length > 0
+  const content = !step.keepCurrent ? item : hasItems || step.bySchedule ? `current music, or ${item}` : "current music"
+  const flags = `${step.shuffle && hasItems && !step.bySchedule ? ", shuffle" : ""}${step.loop && hasItems && !step.bySchedule ? ", loop" : ""}${step.pauseOthers && step.where === "speakers" ? ", pause others" : ""}${step.action === "toggle" && only ? ", pausing only these" : ""}`
   return `${step.action === "toggle" ? "Toggle" : "Play"} ${content} on ${where}${flags}`
 }
 
@@ -108,8 +123,17 @@ export function describeScenario(sc: Scenario): string {
   return `${sc.steps.length} steps · ${describeStep(sc.steps[0])}`
 }
 
+function mediaCommand(source: { media?: MediaRef; items?: MediaRef[] }): string | string[] | undefined {
+  const items = entryMedia(source)
+  if (!items.length) return undefined
+  return items.length === 1 ? webUrl(items[0].uri) : items.map((m) => webUrl(m.uri))
+}
+
 function scheduleCommand(step: PlayStep) {
-  return (step.schedule ?? []).flatMap((e) => (e.media ? [{ from: e.from, media: webUrl(e.media.uri), shuffle: e.shuffle ?? step.shuffle, loop: e.loop ?? step.loop }] : []))
+  return (step.schedule ?? []).flatMap((e) => {
+    const media = mediaCommand(e)
+    return media ? [{ from: e.from, media, shuffle: e.shuffle ?? step.shuffle, loop: e.loop ?? step.loop }] : []
+  })
 }
 
 /** The step as the config a Shortcut passes in; `handleCommand` reads it back. */
@@ -121,7 +145,7 @@ export function commandFor(step: Step): string {
           ? { globalSchedule: step.scheduleId, shuffle: step.shuffle, loop: step.loop }
           : step.bySchedule
           ? { schedule: scheduleCommand(step) }
-          : { media: step.media ? webUrl(step.media.uri) : undefined, shuffle: step.shuffle, loop: step.loop }
+          : { media: mediaCommand(step), shuffle: step.shuffle, loop: step.loop }
         const speakers = step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: m.volume ?? undefined }))
         return JSON.stringify({ action: "magic", speakers, ...music, join: step.join !== false, wholeGroup: step.wholeGroup !== false })
       }
@@ -130,12 +154,13 @@ export function commandFor(step: Step): string {
         step.where === "speakers"
           ? { speakers: step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: starts ? m.volume ?? undefined : undefined })) }
           : { on: ON_WORDS[step.where] }
+      const media = mediaCommand(step)
       const what = starts && step.scheduleId !== undefined
         ? { globalSchedule: step.scheduleId, keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
         : starts && step.bySchedule
         ? { schedule: scheduleCommand(step), keepCurrent: step.keepCurrent || undefined }
-        : starts && step.media
-          ? { media: webUrl(step.media.uri), keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
+        : starts && media
+          ? { media, keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
           : {}
       return JSON.stringify({ action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined, wholeGroup: step.action !== "play" && step.where === "speakers" && step.wholeGroup === false ? false : undefined })
     }

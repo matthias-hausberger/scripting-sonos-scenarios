@@ -61,24 +61,64 @@ export function entryAt<T extends { from: number }>(entries: T[], hour: number):
   return sorted.filter((e) => e.from <= hour).pop() ?? sorted.pop()
 }
 
+/** Every item a schedule entry or play step can pick from (supports both `items` and the older single `media`). */
+export function entryMedia(source: { media?: MediaRef; items?: MediaRef[] }): MediaRef[] {
+  if (source.items?.length) return source.items
+  return source.media ? [source.media] : []
+}
+
+/** Returns `source` with `items`; keeps `media` set to the first item for compatibility. */
+export function withEntryMedia<T extends { media?: MediaRef; items?: MediaRef[] }>(source: T, items: MediaRef[]): T {
+  return items.length > 1
+    ? { ...source, media: items[0], items }
+    : { ...source, media: items[0], items: undefined }
+}
+
+/** Picks one item from `list` at random. */
+export function pickRandom<T>(list: T[]): T | undefined {
+  if (list.length <= 1) return list[0]
+  return list[Math.floor(Math.random() * list.length)]
+}
+
 /** What the step starts at `hour`, and how. */
 export function musicAt(step: PlayStep, hour: number): { media?: MediaRef; shuffle: boolean; loop: boolean } {
   const entry = step.bySchedule ? entryAt(step.schedule ?? [], hour) : undefined
-  return { media: step.bySchedule ? entry?.media : step.media, shuffle: entry?.shuffle ?? step.shuffle, loop: entry?.loop ?? step.loop }
+  return {
+    media: pickRandom(step.bySchedule ? (entry ? entryMedia(entry) : []) : entryMedia(step)),
+    shuffle: entry?.shuffle ?? step.shuffle,
+    loop: entry?.loop ?? step.loop,
+  }
 }
 
 function stepMedia(step: PlayStep): MediaRef[] {
-  const entries: (ScheduleEntry | PlayStep)[] = step.bySchedule ? step.schedule ?? [] : [step]
-  return entries.flatMap((e) => (e.media ? [e.media] : []))
+  return step.bySchedule ? (step.schedule ?? []).flatMap(entryMedia) : entryMedia(step)
 }
 
 export function mediaOf(sc: Scenario): MediaRef[] {
-  return playSteps(sc).filter(startsMusic).flatMap(stepMedia)
+  const all = playSteps(sc).filter(startsMusic).flatMap(stepMedia)
+  return all.filter((m, i) => all.findIndex((x) => x.uri === m.uri) === i)
 }
 
-/** The scenario without the item in its schedules; steps that need it otherwise stay as they are. */
-export function withoutScheduled(sc: Scenario, uri: string): Scenario {
-  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && s.schedule ? { ...s, schedule: s.schedule.filter((e) => e.media?.uri !== uri) } : s)) }
+/** Removes `uri` from schedule entries, dropping entries that have nothing left. */
+export function withoutMediaInEntries(entries: ScheduleEntry[], uri: string): ScheduleEntry[] {
+  return entries
+    .map((e) => withEntryMedia(e, entryMedia(e).filter((m) => m.uri !== uri)))
+    .filter((e) => entryMedia(e).length > 0)
+}
+
+/** The scenario without the item in its schedules or multi-item steps; steps that need it otherwise stay as they are. */
+export function withoutMedia(sc: Scenario, uri: string): Scenario {
+  return {
+    ...sc,
+    steps: sc.steps.map((s) => {
+      if (s.type !== "play") return s
+      let next = s.schedule ? { ...s, schedule: withoutMediaInEntries(s.schedule, uri) } : s
+      const items = entryMedia(next)
+      const remaining = items.filter((m) => m.uri !== uri)
+      if (remaining.length !== items.length) next = withEntryMedia(next, remaining)
+      return next
+    }),
+  }
 }
 
 /** True when removing the item leaves a step of the scenario with nothing to play. */
@@ -106,5 +146,5 @@ export function startingMedia(sc: Scenario, media: MediaRef): Scenario {
 
 /** The scenario playing `media` instead of its own item. Meant for a single run, not for saving. */
 export function withMedia(sc: Scenario, media: MediaRef): Scenario {
-  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, ...musicAt(s, new Date().getHours()), media, keepCurrent: false, bySchedule: false, scheduleId: undefined } : s)) }
+  return { ...sc, steps: sc.steps.map((s) => (s.type === "play" && startsMusic(s) ? { ...s, ...musicAt(s, new Date().getHours()), media, items: undefined, keepCurrent: false, bySchedule: false, scheduleId: undefined } : s)) }
 }

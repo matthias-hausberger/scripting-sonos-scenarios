@@ -2,10 +2,14 @@
 
 import { Button, HStack, Image, List, Navigation, NavigationLink, Picker, Section, Spacer, Text, TextField, Toggle, VStack, useState } from "scripting"
 import { describeSchedule, hourLabel } from "../lib/scenario"
+import { entryMedia, withEntryMedia } from "../lib/steps"
 import { deleteSchedule, newId, saveSchedule, scenariosUsing, useStore } from "../lib/store"
-import { PlayStep, Schedule, ScheduleEntry } from "../lib/types"
+import { MediaRef, PlayStep, Schedule, ScheduleEntry } from "../lib/types"
 import { MediaLine, presentSheet } from "./common"
-import { pickMedia } from "./ScenariosTab"
+import { pickMediaList } from "./ScenariosTab"
+
+export const SCHEDULE_HELP =
+  "Each entry applies from its time until the next one. Before the first time of the day, the latest one applies. When a time has several items, one is chosen at random."
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 const NEW_ENTRY_HOURS = [6, 11, 14, 18, 22]
@@ -27,14 +31,18 @@ function Choice({ title, value, onChange }: { title: string; value?: boolean; on
 }
 
 /**
- * One entry per start time: the hour, the item and how it plays. Swipe to delete. `defaults` are the settings of the
- * step an own schedule belongs to; without them it is a global one.
+ * One entry per start time: the hour, one or more items (picked at random when several) and how they play.
+ * Swipe to delete. `defaults` are the settings of the step an own schedule belongs to; without them it is a global one.
  */
 export function ScheduleRows({ entries, defaults, onChange }: { entries: ScheduleEntry[]; defaults?: { shuffle: boolean; loop: boolean }; onChange: (e: ScheduleEntry[]) => void }) {
   const set = (i: number, patch: Partial<ScheduleEntry>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)))
+  const setItems = (i: number, items: MediaRef[]) => onChange(entries.map((e, j) => (j === i ? withEntryMedia(e, items) : e)))
   const pick = async (i: number) => {
-    const media = await pickMedia()
-    if (media) set(i, { media })
+    const chosen = await pickMediaList(entryMedia(entries[i]))
+    if (chosen) setItems(i, chosen)
+  }
+  const removeItem = (i: number, uri: string) => {
+    setItems(i, entryMedia(entries[i]).filter((m) => m.uri !== uri))
   }
   const add = () => {
     const free = [...NEW_ENTRY_HOURS, ...HOURS].find((h) => !entries.some((e) => e.from === h))
@@ -42,22 +50,51 @@ export function ScheduleRows({ entries, defaults, onChange }: { entries: Schedul
   }
   return (
     <>
-      {entries.map((entry, i) => (
-        <VStack
-          key={String(i)}
-          alignment="leading"
-          trailingSwipeActions={{ actions: [<Button title="Delete" systemImage="trash" role="destructive" action={() => onChange(entries.filter((_, j) => j !== i))} />] }}
-        >
-          <Picker title="From" pickerStyle="menu" value={String(entry.from)} onChanged={(v: string) => set(i, { from: Number(v) })}>
-            {HOURS.map((h) => <Text key={String(h)} tag={String(h)}>{hourLabel(h)}</Text>)}
-          </Picker>
-          <Button action={() => pick(i)} buttonStyle="plain">
-            <MediaLine media={entry.media} empty="Tap to choose music" />
-          </Button>
-          {defaults ? <Toggle title="Shuffle" value={entry.shuffle ?? defaults.shuffle} onChanged={(v: boolean) => set(i, { shuffle: v })} /> : <Choice title="Shuffle" value={entry.shuffle} onChange={(shuffle) => set(i, { shuffle })} />}
-          {defaults ? <Toggle title="Loop" value={entry.loop ?? defaults.loop} onChanged={(v: boolean) => set(i, { loop: v })} /> : <Choice title="Loop" value={entry.loop} onChange={(loop) => set(i, { loop })} />}
-        </VStack>
-      ))}
+      {entries.map((entry, i) => {
+        const items = entryMedia(entry)
+        return (
+          <VStack
+            key={String(i)}
+            alignment="leading"
+            spacing={8}
+            trailingSwipeActions={{ actions: [<Button title="Delete" systemImage="trash" role="destructive" action={() => onChange(entries.filter((_, j) => j !== i))} />] }}
+          >
+            <Picker title="From" pickerStyle="menu" value={String(entry.from)} onChanged={(v: string) => set(i, { from: Number(v) })}>
+              {HOURS.map((h) => <Text key={String(h)} tag={String(h)}>{hourLabel(h)}</Text>)}
+            </Picker>
+            {items.length === 0 ? (
+              <Button action={() => pick(i)} buttonStyle="plain">
+                <MediaLine empty="Tap to choose music" />
+              </Button>
+            ) : (
+              <>
+                {items.map((m) => (
+                  <HStack key={m.uri} spacing={8}>
+                    <Button action={() => pick(i)} buttonStyle="plain">
+                      <MediaLine media={m} empty="" />
+                    </Button>
+                    {items.length > 1 ? (
+                      <Button action={() => removeItem(i, m.uri)} buttonStyle="borderless">
+                        <Image systemName="minus.circle.fill" foregroundStyle="systemRed" font={22} />
+                      </Button>
+                    ) : null}
+                  </HStack>
+                ))}
+                <Button action={() => pick(i)} buttonStyle="borderless">
+                  <HStack spacing={6}>
+                    <Image systemName="plus.circle" foregroundStyle="systemGreen" />
+                    <Text font="subheadline" foregroundStyle="systemGreen">{items.length > 1 ? "Add or change music" : "Add another (random)"}</Text>
+                    <Spacer />
+                  </HStack>
+                </Button>
+                {items.length > 1 ? <Text font="caption" foregroundStyle="secondaryLabel">One of these is picked at random.</Text> : null}
+              </>
+            )}
+            {defaults ? <Toggle title="Shuffle" value={entry.shuffle ?? defaults.shuffle} onChanged={(v: boolean) => set(i, { shuffle: v })} /> : <Choice title="Shuffle" value={entry.shuffle} onChange={(shuffle) => set(i, { shuffle })} />}
+            {defaults ? <Toggle title="Loop" value={entry.loop ?? defaults.loop} onChanged={(v: boolean) => set(i, { loop: v })} /> : <Choice title="Loop" value={entry.loop} onChange={(loop) => set(i, { loop })} />}
+          </VStack>
+        )
+      })}
       <Button title="Add time" systemImage="plus" action={add} />
     </>
   )
@@ -65,7 +102,7 @@ export function ScheduleRows({ entries, defaults, onChange }: { entries: Schedul
 
 /** What is wrong with the entries, or null when they can be used. */
 export function entriesProblem(entries: ScheduleEntry[]): { title: string; message: string } | null {
-  if (!entries.length || entries.some((e) => !e.media)) return { title: "Incomplete", message: "Choose music for every time." }
+  if (!entries.length || entries.some((e) => entryMedia(e).length === 0)) return { title: "Incomplete", message: "Choose music for every time." }
   if (new Set(entries.map((e) => e.from)).size < entries.length) return { title: "Same time twice", message: "Give every entry its own start time." }
   return null
 }
@@ -104,7 +141,7 @@ function ScheduleEditor({ initial, isNew }: { initial: Schedule; isNew: boolean 
       <Section header={<Text>Name</Text>}>
         <TextField title="Name" value={schedule.name} onChanged={(name: string) => setSchedule({ ...schedule, name })} prompt="e.g. Everyday" />
       </Section>
-      <Section header={<Text>Music by time of day</Text>} footer={<Text>Each item applies from its time until the next one. Before the first time of the day, the latest one applies.</Text>}>
+      <Section header={<Text>Music by time of day</Text>} footer={<Text>{SCHEDULE_HELP}</Text>}>
         <ScheduleRows entries={schedule.entries} onChange={(entries) => setSchedule({ ...schedule, entries })} />
       </Section>
       {isNew ? null : (

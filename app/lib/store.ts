@@ -1,6 +1,6 @@
 import { useEffect, useState } from "scripting"
 import { setVerbose } from "./log"
-import { dependsOn, linkSchedules, upgradeScenario, withoutScheduled } from "./steps"
+import { dependsOn, linkSchedules, upgradeScenario, withoutMedia, withoutMediaInEntries } from "./steps"
 import { MediaRef, Scenario, Schedule, Settings, SonosFavorite, SonosSpeaker } from "./types"
 
 export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback"
@@ -225,9 +225,14 @@ export function byLastPlayed(list: MediaRef[]): MediaRef[] {
   return [...list].sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
 }
 
-/** Removes a library item and the scenarios that have nothing else to play; schedules only lose its entries. */
+/** Removes a library item and the scenarios that have nothing else to play; multi-item steps and schedules only lose this item. */
 export function removeMedia(uri: string) {
-  state = { ...state, library: state.library.filter((m) => m.uri !== uri), scenarios: state.scenarios.filter((sc) => !dependsOn(sc, uri)).map((sc) => withoutScheduled(sc, uri)), schedules: state.schedules.map((x) => ({ ...x, entries: x.entries.filter((e) => e.media?.uri !== uri) })) }
+  state = {
+    ...state,
+    library: state.library.filter((m) => m.uri !== uri),
+    scenarios: state.scenarios.filter((sc) => !dependsOn(sc, uri)).map((sc) => withoutMedia(sc, uri)),
+    schedules: state.schedules.map((x) => ({ ...x, entries: withoutMediaInEntries(x.entries, uri) })),
+  }
   persist(K.schedules, state.schedules)
   persist(K.library, state.library)
   persist(K.scenarios, state.scenarios)

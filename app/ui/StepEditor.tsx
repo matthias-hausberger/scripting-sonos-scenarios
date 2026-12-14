@@ -1,11 +1,11 @@
 import { Button, HStack, Image, List, Navigation, Picker, Section, Slider, Spacer, Text, Toggle, VStack, useState } from "scripting"
 import { describeStep, describeWhere, magicRules } from "../lib/scenario"
-import { magicStep, startsMusic } from "../lib/steps"
+import { entryMedia, magicStep, startsMusic, withEntryMedia } from "../lib/steps"
 import { speakerName, useStore } from "../lib/store"
 import { GroupTarget, PlayAction, PlayStep, PlayWhere, Step, VolumeStep } from "../lib/types"
 import { MediaLine, presentSheet } from "./common"
-import { pickMedia } from "./ScenariosTab"
-import { ScheduleChoice, ScheduleRows, entriesProblem } from "./Schedules"
+import { pickMediaList } from "./ScenariosTab"
+import { SCHEDULE_HELP, ScheduleChoice, ScheduleRows, entriesProblem } from "./Schedules"
 import { selectSpeakers } from "./SpeakerSelect"
 
 export const STEP_LABEL: Record<Step["type"], string> = {
@@ -147,16 +147,18 @@ function VolumeForm({ step: st, onChange }: { step: VolumeStep; onChange: (s: Vo
   )
 }
 
-const SOURCE_HELP = "Each item applies from its time until the next one. Before the first time of the day, the latest one applies."
-
-/** What to start, the same for play, toggle and magic: one item, or music by time of day (own or a global schedule). */
+/** What to start, the same for play, toggle and magic: one or more items (random), or music by time of day (own or global schedule). */
 function MusicSource({ step: st, onChange }: { step: PlayStep; onChange: (s: PlayStep) => void }) {
   const entries = st.schedule ?? []
+  const items = entryMedia(st)
   // With "continue current" the item is optional, and without one there is nothing to set.
-  const options = st.action === "magic" || !!st.media
+  const options = st.action === "magic" || items.length > 0
   const choose = async () => {
-    const media = await pickMedia()
-    if (media) onChange({ ...st, media })
+    const chosen = await pickMediaList(items, { allowEmpty: st.keepCurrent })
+    if (chosen) onChange(withEntryMedia(st, chosen))
+  }
+  const removeItem = (uri: string) => {
+    onChange(withEntryMedia(st, items.filter((m) => m.uri !== uri)))
   }
   return (
     <>
@@ -171,9 +173,29 @@ function MusicSource({ step: st, onChange }: { step: PlayStep; onChange: (s: Pla
       </Picker>
       {!st.bySchedule ? (
         <>
-          <MediaLine media={st.media} empty={st.keepCurrent ? "No item for when there is nothing to continue" : "Nothing chosen"} />
-          <Button title={st.media ? "Change item" : "Choose item"} systemImage="music.note.list" action={choose} />
-          {st.media && st.keepCurrent ? <Button title="Remove item" systemImage="xmark.circle" role="destructive" action={() => onChange({ ...st, media: undefined })} /> : null}
+          {items.length === 0 ? (
+            <>
+              <MediaLine empty={st.keepCurrent ? "No item for when there is nothing to continue" : "Nothing chosen"} />
+              <Button title="Choose music" systemImage="music.note.list" action={choose} />
+            </>
+          ) : (
+            <>
+              {items.map((m) => (
+                <HStack key={m.uri} spacing={8}>
+                  <Button action={choose} buttonStyle="plain">
+                    <MediaLine media={m} empty="" />
+                  </Button>
+                  {items.length > 1 || st.keepCurrent ? (
+                    <Button action={() => removeItem(m.uri)} buttonStyle="borderless">
+                      <Image systemName="minus.circle.fill" foregroundStyle="systemRed" font={22} />
+                    </Button>
+                  ) : null}
+                </HStack>
+              ))}
+              <Button title={items.length > 1 ? "Add or change music" : "Add another (random)"} systemImage="plus.circle" action={choose} />
+              {items.length > 1 ? <Text font="caption" foregroundStyle="secondaryLabel">One of these is picked at random.</Text> : null}
+            </>
+          )}
           {options ? <Toggle title="Shuffle" value={st.shuffle} onChanged={(v: boolean) => onChange({ ...st, shuffle: v })} /> : null}
           {options ? <Toggle title="Loop" value={st.loop} onChanged={(v: boolean) => onChange({ ...st, loop: v })} /> : null}
         </>
@@ -185,7 +207,7 @@ function MusicSource({ step: st, onChange }: { step: PlayStep; onChange: (s: Pla
       ) : (
         <>
           <ScheduleRows entries={entries} defaults={st} onChange={(schedule) => onChange({ ...st, schedule })} />
-          {entries.some((e) => e.media) ? null : <Button title="Choose global schedule" systemImage="clock" action={() => onChange({ ...st, scheduleId: "", schedule: undefined })} />}
+          {entries.some((e) => entryMedia(e).length > 0) ? null : <Button title="Choose global schedule" systemImage="clock" action={() => onChange({ ...st, scheduleId: "", schedule: undefined })} />}
         </>
       )}
     </>
@@ -221,7 +243,7 @@ function MagicForm({ step: st, onChange }: { step: PlayStep; onChange: (s: PlayS
       </Section>
       <Section
         header={<Text>Music</Text>}
-        footer={<Text>{st.bySchedule ? SOURCE_HELP : "Always this playlist, album or song."} A Shortcut can pass a Spotify link as “playNow” to start that in any case.</Text>}
+        footer={<Text>{st.bySchedule ? SCHEDULE_HELP : entryMedia(st).length > 1 ? "Picks one of these at random each time." : "Always this playlist, album or song (add several to pick one at random)."} A Shortcut can pass a Spotify link as “playNow” to start that in any case.</Text>}
       >
         <MusicSource step={st} onChange={onChange} />
         <VStack alignment="leading" spacing={6}>
@@ -265,7 +287,7 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
       } else if (startsMusic(step) && step.bySchedule) {
         const problem = entriesProblem(step.schedule ?? [])
         if (problem) return void Dialog.alert(problem)
-      } else if (startsMusic(step) && !step.keepCurrent && !step.media) return void Dialog.alert({ title: "Incomplete", message: "Choose something to play." })
+      } else if (startsMusic(step) && !step.keepCurrent && entryMedia(step).length === 0) return void Dialog.alert({ title: "Incomplete", message: "Choose something to play." })
     }
     if (step.type === "volume" && step.where === "speakers" && step.speakers.length === 0) {
       return void Dialog.alert({ title: "Incomplete", message: "Choose at least one speaker." })
@@ -327,7 +349,7 @@ function StepEditor({ initial, canPlay }: { initial: Step; canPlay: boolean }) {
         {startsMusic(st) ? (
           <Section
             header={<Text>What</Text>}
-            footer={<Text>{st.bySchedule ? SOURCE_HELP : "A song is played within the current queue, which continues afterwards."}</Text>}
+            footer={<Text>{st.bySchedule ? SCHEDULE_HELP : "Add several items to pick one at random each time. A song is played within the current queue, which continues afterwards."}</Text>}
           >
             <MusicSource step={st} onChange={setStep} />
           </Section>

@@ -82,7 +82,10 @@ export type PlayWhere = "speakers" | "playing" | "allPlaying"
 /** Music for the time of day, from this hour (0–23) until the next entry. */
 export interface ScheduleEntry {
   from: number
+  /** Single item; also mirrors `items[0]` when several items are configured. */
   media?: MediaRef
+  /** When several items are set, one of them is chosen at random each time. */
+  items?: MediaRef[]
   /** Unset means as the step says. */
   shuffle?: boolean
   loop?: boolean
@@ -107,8 +110,10 @@ export interface PlayStep {
   where: PlayWhere
   /** For `where: "speakers"`; the first one leads the group. */
   speakers: SpeakerVolume[]
-  /** What to play. With `keepCurrent` only used when there is nothing to continue. */
+  /** What to play. With `keepCurrent` only used when there is nothing to continue. Mirrors `items[0]` when several items are set. */
   media?: MediaRef
+  /** When several items are set (non-schedule), one of them is chosen at random each time. */
+  items?: MediaRef[]
   /** Continue what the speakers have instead of switching to `media`. */
   keepCurrent: boolean
   shuffle: boolean

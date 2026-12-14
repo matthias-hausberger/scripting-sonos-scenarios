@@ -3,7 +3,7 @@ import { commandFor, describeSpeakers, describeWhere } from "../lib/scenario"
 import { PlayingGroup, currentlyPlaying, playOnSpeakers } from "../lib/play"
 import { afterPlay } from "../lib/liveactivityStart"
 import * as spotify from "../lib/spotify"
-import { dependsOn, mediaUrisOf, playStep, playSteps, startingMedia, startsMusic } from "../lib/steps"
+import { dependsOn, entryMedia, mediaUrisOf, playStep, playSteps, startingMedia, startsMusic } from "../lib/steps"
 import { byLastRun, removeMedia, saveMedia, useStore } from "../lib/store"
 import { MediaRef, SpeakerVolume } from "../lib/types"
 import { BusyRow, Cover, KIND_LABEL, offerShortcut, presentSheet, useBusy, useToast } from "./common"
@@ -144,7 +144,8 @@ function MediaSheet({ opened }: { opened: MediaRef }) {
             role="destructive"
             action={async () => {
               const deleted = scenarios.filter((sc) => dependsOn(sc, media.uri)).length
-              const message = deleted ? `${deleted} scenario${deleted > 1 ? "s" : ""} using it will be deleted too.` : scenarios.length ? "It is also removed from the schedules that use it." : "It can be added again later."
+              const inSchedules = s.schedules.some((x) => x.entries.some((e) => entryMedia(e).some((m) => m.uri === media.uri)))
+              const message = deleted ? `${deleted} scenario${deleted > 1 ? "s" : ""} using it will be deleted too.` : scenarios.length || inSchedules ? "It is also removed from the scenarios and schedules that use it." : "It can be added again later."
               if (await Dialog.confirm({ title: `Remove “${media.name}”?`, message })) {
                 removeMedia(media.uri)
                 dismiss()

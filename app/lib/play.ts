@@ -1,5 +1,5 @@
 import { cacheCover } from "./cover"
-import { entryAt, magicStep, musicAt, playStep, playSteps, startsMusic, startingMedia } from "./steps"
+import { entryAt, magicStep, musicAt, pickRandom, playStep, playSteps, startsMusic, startingMedia } from "./steps"
 import { errorMessage, logger } from "./log"
 import { enqueue } from "./queue"
 import * as sonos from "./sonos"
@@ -496,13 +496,18 @@ async function mediaFromCommand(link: unknown): Promise<MediaRef> {
 }
 
 /** An empty link counts as not given, so a Shortcut can pass a variable that may be empty. */
-const hasLink = (value: unknown) => value !== undefined && String(value).trim() !== ""
-const hasMedia = (cmd: Record<string, any>) => hasLink(cmd.media)
+const hasLink = (value: unknown) => value !== undefined && value !== null && String(value).trim() !== ""
+const hasMedia = (cmd: Record<string, any>) => (Array.isArray(cmd.media) ? cmd.media.some(hasLink) : hasLink(cmd.media))
+
+function pickLink(value: unknown): unknown {
+  if (Array.isArray(value)) return pickRandom(value.filter(hasLink))
+  return hasLink(value) ? value : undefined
+}
 
 /** The entry of the command's "schedule" for the current hour, and the link to play: "media" wins. */
 function scheduledNow(cmd: Record<string, any>) {
   const entry = entryAt<{ from: number; media?: unknown; shuffle?: unknown; loop?: unknown }>([cmd.schedule ?? []].flat(), new Date().getHours())
-  return { entry, link: hasMedia(cmd) ? cmd.media : entry?.media }
+  return { entry, link: hasMedia(cmd) ? pickLink(cmd.media) : pickLink(entry?.media) }
 }
 
 /** The fields of a step that uses the global schedule a command names (id or name) as "globalSchedule". */
@@ -848,8 +853,8 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   }
   log.info("Command", cmd)
 
-  // "playNow" is a link that is started in any case: magic and toggle do not pause for it.
-  const playNow = hasLink(cmd.playNow)
+  // "playNow" is a link (or list of links) that is started in any case: magic and toggle do not pause for it.
+  const playNow = Array.isArray(cmd.playNow) ? cmd.playNow.some(hasLink) : hasLink(cmd.playNow)
   if (playNow) cmd = { ...cmd, media: cmd.playNow, keepCurrent: false }
   let action = String(cmd.action ?? (cmd.id || cmd.scenario || cmd.media ? "play" : "list")).toLowerCase()
   if (action === "list") {
@@ -882,7 +887,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
     let chosen = { ...scenario, steps: scenario.steps.map((st) => (st.type === "play" ? overridden(st, cmd) : st)) }
     if (hasMedia(cmd)) {
       if (!playSteps(scenario).some(startsMusic)) return { ok: false, message: `Scenario “${scenario.name}” has no step that plays` }
-      chosen = startingMedia(chosen, await mediaFromCommand(cmd.media))
+      chosen = startingMedia(chosen, await mediaFromCommand(pickLink(cmd.media)))
     }
     const message = await playScenario(chosen, { allowScan: cmd.allowScan !== false, requested: hasMedia(cmd) })
     if (message === null) return { ok: true, message: `“${scenario.name}” is already running`, skipped: true }

@@ -7,7 +7,7 @@ import { playStep, startsMusic } from "../lib/steps"
 import { byLastPlayed, deleteScenario, getState, newId, saveScenario, useStore } from "../lib/store"
 import { MediaRef, Scenario, Step } from "../lib/types"
 import { addMedia } from "./AddMedia"
-import { BusyRow, Cover, KIND_LABEL, MediaRow, Prompt, SHORTCUT_URL, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
+import { BusyRow, Cover, KIND_LABEL, Prompt, SHORTCUT_URL, copy, offerShortcut, presentSheet, useBusy, useToast } from "./common"
 import { SchedulesLink } from "./Schedules"
 import { openSettings } from "./Settings"
 import { STEP_ICON, STEP_LABEL, editStep, stepIcon } from "./StepEditor"
@@ -31,8 +31,8 @@ export function newScenario(media?: MediaRef): Promise<Scenario | undefined> {
   return editScenario({ id: newId("sc"), name: media?.name ?? "", steps }, true)
 }
 
-export function pickMedia(): Promise<MediaRef | undefined> {
-  return presentSheet<MediaRef>(<MediaPicker />)
+export function pickMediaList(initial: MediaRef[], { allowEmpty = false } = {}): Promise<MediaRef[] | undefined> {
+  return presentSheet<MediaRef[]>(<MediaMultiPicker initial={initial} allowEmpty={allowEmpty} />)
 }
 
 const STEP_TYPES: Step["type"][] = ["play", "join", "leave", "volume"]
@@ -387,14 +387,35 @@ function ScenarioEditor({ initial, isNew }: { initial: Scenario; isNew: boolean 
   )
 }
 
-function MediaPicker() {
+function MediaMultiPicker({ initial, allowEmpty }: { initial: MediaRef[]; allowEmpty: boolean }) {
   const s = useStore()
   const dismiss = Navigation.useDismiss()
+  const [selected, setSelected] = useState<MediaRef[]>(initial)
+  const [query, setQuery] = useState("")
+  const search = query.trim().toLowerCase()
+  const library = byLastPlayed(s.library)
+  const missing = selected.filter((m) => !library.some((x) => x.uri === m.uri))
+  const items = [...missing, ...library].filter((m) => `${m.name} ${m.owner ?? ""}`.toLowerCase().includes(search))
+  const isSelected = (uri: string) => selected.some((m) => m.uri === uri)
+
+  function toggle(media: MediaRef) {
+    setSelected(isSelected(media.uri) ? selected.filter((m) => m.uri !== media.uri) : [...selected, media])
+  }
+
+  function done() {
+    if (!allowEmpty && selected.length === 0) return void Dialog.alert({ title: "Nothing chosen", message: "Choose at least one item." })
+    dismiss(selected)
+  }
+
   return (
     <List
-      navigationTitle="Choose"
+      navigationTitle={selected.length > 1 ? `Choose (${selected.length})` : "Choose"}
       navigationBarTitleDisplayMode="inline"
-      toolbar={{ cancellationAction: <Button title="Cancel" action={() => dismiss()} /> }}
+      searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}
+      toolbar={{
+        cancellationAction: <Button title="Cancel" action={() => dismiss()} />,
+        confirmationAction: <Button title="Done" action={done} />,
+      }}
     >
       <Section>
         <Button
@@ -402,12 +423,31 @@ function MediaPicker() {
           systemImage="plus.circle"
           action={async () => {
             const added = await addMedia()
-            if (added) dismiss(added)
+            if (added && !isSelected(added.uri)) setSelected([...selected, added])
           }}
         />
       </Section>
-      <Section header={<Text>{`Library (${s.library.length})`}</Text>}>
-        {byLastPlayed(s.library).map((m) => <MediaRow key={m.uri} media={m} onTap={() => dismiss(m)} />)}
+      <Section
+        header={<Text>{`Library (${items.length})`}</Text>}
+        footer={<Text>Choose one item, or several to pick one at random each time.</Text>}
+      >
+        {items.length === 0 ? <Text foregroundStyle="secondaryLabel">{search ? "Nothing found." : "No items in library yet."}</Text> : null}
+        {items.map((m) => {
+          const checked = isSelected(m.uri)
+          return (
+            <Button key={m.uri} action={() => toggle(m)}>
+              <HStack>
+                <Image systemName={checked ? "checkmark.circle.fill" : "circle"} foregroundStyle={checked ? "systemGreen" : "tertiaryLabel"} />
+                <Cover url={m.imageUrl} />
+                <VStack alignment="leading">
+                  <Text lineLimit={1} foregroundStyle="label">{m.name}</Text>
+                  <Text font="caption" foregroundStyle="secondaryLabel" lineLimit={1}>{[KIND_LABEL[m.kind], m.owner].filter(Boolean).join(" · ")}</Text>
+                </VStack>
+                <Spacer />
+              </HStack>
+            </Button>
+          )
+        })}
       </Section>
     </List>
   )
