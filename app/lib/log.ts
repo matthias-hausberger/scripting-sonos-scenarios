@@ -1,8 +1,19 @@
+import { Script } from "scripting"
 import { LogEntry, LogLevel } from "./types"
 
-const KEY = "debugLog"
-const MAX_ENTRIES = 600
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000
+const MAX_BYTES = 20 * 1024 * 1024
+// Trimming goes below the limit so the file is not rewritten on every entry.
+const TRIM_TO_BYTES = 16 * 1024 * 1024
 const MAX_DATA = 6000
+
+// One JSON entry per line. The app, widget and intents run side by side and append to the same file.
+const logPath = () => `${FileManager.appGroupDocumentsDirectory}/logs/log.jsonl`
+
+let cache: { entries: LogEntry[]; size: number } | null = null
+let trimmedOnce = false
+// Widgets and Live Activities have too little memory to read the whole file; they only append.
+const canTrim = () => Script.env === "index" || Script.env === "intent"
 
 let verbose = false
 const listeners = new Set<() => void>()
@@ -31,9 +42,53 @@ export function log(level: LogLevel, cat: string, msg: string, data?: unknown) {
   if (level === "debug" && !verbose) return
   const entry: LogEntry = { t: Date.now(), level, cat, msg, data: stringify(data) }
   console.log(`[${level}] ${cat}: ${msg}${entry.data ? `\n${entry.data}` : ""}`)
-  // Read anew each time: the app, widget and intents run side by side and share the log.
-  Storage.set(KEY, [...getLog(), entry].slice(-MAX_ENTRIES))
+  try {
+    const before = fileSize()
+    FileManager.appendTextSync(logPath(), `${JSON.stringify(entry)}\n`)
+    const after = fileSize()
+    if (cache && cache.size === before) {
+      cache.entries.push(entry)
+      cache.size = after
+    }
+    if (canTrim() && (after > MAX_BYTES || !trimmedOnce)) trim()
+  } catch (e) {
+    console.log(`Writing the log failed: ${errorMessage(e)}`)
+  }
   listeners.forEach((l) => l())
+}
+
+function fileSize(): number {
+  return FileManager.existsSync(logPath()) ? FileManager.statSync(logPath()).size : 0
+}
+
+function readEntries(): LogEntry[] {
+  if (!FileManager.existsSync(logPath())) return []
+  const entries: LogEntry[] = []
+  for (const line of FileManager.readAsStringSync(logPath()).split("\n")) {
+    if (!line) continue
+    try {
+      entries.push(JSON.parse(line))
+    } catch {
+      // a line cut off by a concurrent write
+    }
+  }
+  return entries
+}
+
+/** Drops entries older than 3 days and, above 20 MB, the oldest ones. */
+function trim() {
+  trimmedOnce = true
+  // The log used to live in Storage, which is loaded on every start.
+  Storage.remove("debugLog")
+  const lines = readEntries()
+    .filter((e) => e.t >= Date.now() - MAX_AGE_MS)
+    .map((e) => JSON.stringify(e))
+  let bytes = lines.reduce((sum, l) => sum + l.length + 1, 0)
+  let start = 0
+  if (bytes > MAX_BYTES) while (start < lines.length && bytes > TRIM_TO_BYTES) bytes -= lines[start++].length + 1
+  const kept = lines.slice(start)
+  FileManager.writeAsStringSync(logPath(), kept.length ? `${kept.join("\n")}\n` : "")
+  cache = null
 }
 
 export const logger = (cat: string) => ({
@@ -44,11 +99,15 @@ export const logger = (cat: string) => ({
 })
 
 export function getLog(): LogEntry[] {
-  return Storage.get<LogEntry[]>(KEY) ?? []
+  const size = fileSize()
+  if (cache?.size !== size) cache = { entries: readEntries(), size }
+  const since = Date.now() - MAX_AGE_MS
+  return cache.entries.filter((e) => e.t >= since)
 }
 
 export function clearLog() {
-  Storage.set(KEY, [])
+  if (FileManager.existsSync(logPath())) FileManager.writeAsStringSync(logPath(), "")
+  cache = null
   listeners.forEach((l) => l())
 }
 

@@ -178,7 +178,7 @@ Settings → *Help and diagnostics* → *Report a problem* scans the network, th
 Debug mode is off on a new installation. **Debug** on the home screen:
 
 - **Run full diagnostics** checks environment and IP, Bonjour support, discovery and topology, the Spotify service id, the Spotify account on Sonos, the Spotify login and Connect devices.
-- **Log**: persistent, up to 600 entries, filterable. In debug mode it includes every raw SOAP and Spotify request and response. *Copy log* (as text) / *Share log* (as a .txt file) for analysis.
+- **Log**: persistent, keeps the last 3 days (up to 20 MB), filterable. In debug mode it includes every raw SOAP and Spotify request and response. *Copy log* (as text) / *Share log* (as a .txt file) for analysis.
 - **Sonos SOAP console**: send any UPnP action to any speaker (with examples).
 - **Spotify API console**: send any Web API request.
 - Speaker details show the transport state, volume, track URI and source, and have test controls (play/pause/next/volume, queue dump, join/leave group).
