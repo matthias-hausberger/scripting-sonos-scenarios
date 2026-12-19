@@ -298,6 +298,9 @@ export const setAVTransportURI = (ip: string, uri: string, metadata = "") =>
 
 export const removeAllTracksFromQueue = (ip: string) => soap(ip, "AVTransport", "RemoveAllTracksFromQueue", [["InstanceID", 0]])
 
+export const removeTrackRangeFromQueue = (ip: string, start: number, count: number) =>
+  soap(ip, "AVTransport", "RemoveTrackRangeFromQueue", [["InstanceID", 0], ["UpdateID", 0], ["StartingIndex", start], ["NumberOfTracks", count]], 20)
+
 /** Appends to the queue, or with `at` inserts before that track number. */
 export async function addURIToQueue(ip: string, uri: string, metadata: string, at = 0): Promise<{ first: number; added: number }> {
   const xml = await soap(ip, "AVTransport", "AddURIToQueue", [
@@ -532,15 +535,28 @@ export function spotifyQueueItem(spotifyUri: string, title: string, acc: Spotify
   return { uri, metadata }
 }
 
+const playModeFor = (shuffle: boolean, loop: boolean): PlayMode => (shuffle ? (loop ? "SHUFFLE" : "SHUFFLE_NOREPEAT") : loop ? "REPEAT_ALL" : "NORMAL")
+
 /** Replaces the coordinator's queue with `uri` and starts playing it. */
 export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: string, metadata: string, shuffle: boolean, loop = false) {
   const ip = coordinator.ip
+  const queueUri = `x-rincon-queue:${coordinator.uuid}#0`
+  const [media, state] = await Promise.all([getMediaInfo(ip), getTransportState(ip)])
+  if (media.uri === queueUri && state === "PLAYING") {
+    try {
+      return await replaceQueueWhilePlaying(coordinator, uri, metadata, shuffle, loop)
+    } catch (e) {
+      const code = (e as SonosError).code
+      if (code === NETWORK_ERROR || code === NOTHING_QUEUED) throw e
+      log.warn("Seamless queue replace failed, replacing the queue instead", errorMessage(e))
+    }
+  }
   await removeAllTracksFromQueue(ip)
   const added = await addURIToQueue(ip, uri, metadata)
   log.info(`Queued ${added.added} track(s) on ${coordinator.name}`)
   if (added.added === 0) throw new SonosError("Sonos queued no tracks (this Spotify account cannot access the item)")
-  await setAVTransportURI(ip, `x-rincon-queue:${coordinator.uuid}#0`)
-  await setPlayMode(ip, shuffle ? (loop ? "SHUFFLE" : "SHUFFLE_NOREPEAT") : loop ? "REPEAT_ALL" : "NORMAL")
+  await setAVTransportURI(ip, queueUri)
+  await setPlayMode(ip, playModeFor(shuffle, loop))
   if (!shuffle) {
     try {
       await seekTrack(ip, 1)
@@ -549,6 +565,25 @@ export async function playContainerViaQueue(coordinator: SonosSpeaker, uri: stri
     }
   }
   await play(ip)
+}
+
+const NOTHING_QUEUED = "nothing-queued"
+
+/**
+ * Swaps the queue of a playing group without stopping it, so grouped speakers need not reconnect: appends `uri`,
+ * jumps into it (a random track when shuffling), then removes the old tracks in front of it.
+ */
+async function replaceQueueWhilePlaying(coordinator: SonosSpeaker, uri: string, metadata: string, shuffle: boolean, loop: boolean) {
+  const ip = coordinator.ip
+  await setPlayMode(ip, "NORMAL")
+  const added = await addURIToQueue(ip, uri, metadata)
+  log.info(`Queued ${added.added} track(s) on ${coordinator.name} behind the playing queue`)
+  if (added.added === 0) throw new SonosError("Sonos queued no tracks (this Spotify account cannot access the item)", NOTHING_QUEUED)
+  await seekTrack(ip, added.first + (shuffle ? Math.floor(Math.random() * added.added) : 0))
+  await play(ip)
+  if (added.first > 1) await removeTrackRangeFromQueue(ip, 1, added.first - 1)
+  const mode = playModeFor(shuffle, loop)
+  if (mode !== "NORMAL") await setPlayMode(ip, mode)
 }
 
 /** Inserts `uri` after the current track and jumps to it; the rest of the queue follows. */
