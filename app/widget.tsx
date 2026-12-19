@@ -11,7 +11,7 @@ import {
 } from "./app_intents"
 import { expireLiveActivity, idleDeadline, nowPlayingURL, volumeSummary } from "./lib/liveactivity"
 import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying } from "./lib/nowplaying"
-import { VOLUME_STEP, getNowPlaying } from "./lib/play"
+import { WIDGET_VOLUME_STEP, getNowPlaying } from "./lib/play"
 import { RunState, queueBusy, runState } from "./lib/queue"
 import * as spotify from "./lib/spotify"
 import { init, getState } from "./lib/store"
@@ -152,11 +152,11 @@ function Speakers({ np, height, spacing }: { np: NowPlaying; height: number; spa
     <VStack spacing={spacing}>
       {np.members.map((m) => (
         <HStack key={m.uuid} spacing={10}>
-          <Control icon="speaker.minus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: -VOLUME_STEP })} width={64} height={height} />
+          <Control icon="speaker.minus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: -WIDGET_VOLUME_STEP })} width={64} height={height} />
           <Text font="subheadline" lineLimit={1}>{m.name}</Text>
           <Spacer />
           <Text font="subheadline" foregroundStyle="secondaryLabel">{String(m.volume)}</Text>
-          <Control icon="speaker.plus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: VOLUME_STEP })} width={64} height={height} />
+          <Control icon="speaker.plus.fill" intent={WidgetSpeakerVolumeIntent({ uuid, member: m.uuid, delta: WIDGET_VOLUME_STEP })} width={64} height={height} />
         </HStack>
       ))}
     </VStack>

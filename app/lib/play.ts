@@ -10,6 +10,7 @@ import { GroupTarget, MediaRef, NowPlaying, PlayStep, PlayStrategy, Scenario, So
 const log = logger("play")
 
 export const VOLUME_STEP = 1
+export const WIDGET_VOLUME_STEP = 2
 
 export function knownIps(): string[] {
   const s = getState()

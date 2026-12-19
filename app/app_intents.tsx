@@ -2,7 +2,7 @@ import { AppIntentManager, AppIntentProtocol, Widget } from "scripting"
 import { expireLiveActivity, updateLiveActivity } from "./lib/liveactivity"
 import { errorMessage, logger } from "./lib/log"
 import { Change, cacheNowPlaying, knownNowPlaying, optimistic, pendingNowPlaying, press, toggleExpanded } from "./lib/nowplaying"
-import { VOLUME_STEP, getNowPlaying, handleCommand } from "./lib/play"
+import { WIDGET_VOLUME_STEP, getNowPlaying, handleCommand } from "./lib/play"
 import * as spotify from "./lib/spotify"
 import { init } from "./lib/store"
 import { NowPlaying } from "./lib/types"
@@ -71,13 +71,13 @@ export const NextTrackIntent = AppIntentManager.register({
 export const VolumeUpIntent = AppIntentManager.register({
   name: "SonosVolumeUpIntent",
   protocol: AppIntentProtocol.LiveActivityIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: VOLUME_STEP }, uuid),
+  perform: async ({ uuid }: Target) => pressButton({ volume: WIDGET_VOLUME_STEP }, uuid),
 })
 
 export const VolumeDownIntent = AppIntentManager.register({
   name: "SonosVolumeDownIntent",
   protocol: AppIntentProtocol.LiveActivityIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: -VOLUME_STEP }, uuid),
+  perform: async ({ uuid }: Target) => pressButton({ volume: -WIDGET_VOLUME_STEP }, uuid),
 })
 
 // Buttons of the Home Screen widget. After the action the widget is told to redraw from the fresh state.
@@ -118,13 +118,13 @@ export const WidgetNextIntent = AppIntentManager.register({
 export const WidgetVolumeUpIntent = AppIntentManager.register({
   name: "SonosWidgetVolumeUpIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: VOLUME_STEP }, uuid, true),
+  perform: async ({ uuid }: Target) => pressButton({ volume: WIDGET_VOLUME_STEP }, uuid, true),
 })
 
 export const WidgetVolumeDownIntent = AppIntentManager.register({
   name: "SonosWidgetVolumeDownIntent",
   protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ uuid }: Target) => pressButton({ volume: -VOLUME_STEP }, uuid, true),
+  perform: async ({ uuid }: Target) => pressButton({ volume: -WIDGET_VOLUME_STEP }, uuid, true),
 })
 
 export const WidgetExpandIntent = AppIntentManager.register({
