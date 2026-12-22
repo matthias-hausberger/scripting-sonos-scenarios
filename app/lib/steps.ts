@@ -90,15 +90,6 @@ export function musicAt(step: PlayStep, hour: number): { media?: MediaRef; shuff
   }
 }
 
-function stepMedia(step: PlayStep): MediaRef[] {
-  return step.bySchedule ? (step.schedule ?? []).flatMap(entryMedia) : entryMedia(step)
-}
-
-export function mediaOf(sc: Scenario): MediaRef[] {
-  const all = playSteps(sc).filter(startsMusic).flatMap(stepMedia)
-  return all.filter((m, i) => all.findIndex((x) => x.uri === m.uri) === i)
-}
-
 /** Removes `uri` from schedule entries, dropping entries that have nothing left. */
 export function withoutMediaInEntries(entries: ScheduleEntry[], uri: string): ScheduleEntry[] {
   return entries
@@ -106,39 +97,7 @@ export function withoutMediaInEntries(entries: ScheduleEntry[], uri: string): Sc
     .filter((e) => entryMedia(e).length > 0)
 }
 
-/** The scenario without the item in its schedules or multi-item steps; steps that need it otherwise stay as they are. */
-export function withoutMedia(sc: Scenario, uri: string): Scenario {
-  return {
-    ...sc,
-    steps: sc.steps.map((s) => {
-      if (s.type !== "play") return s
-      let next = s.schedule ? { ...s, schedule: withoutMediaInEntries(s.schedule, uri) } : s
-      const items = entryMedia(next)
-      const remaining = items.filter((m) => m.uri !== uri)
-      if (remaining.length !== items.length) next = withEntryMedia(next, remaining)
-      return next
-    }),
-  }
-}
-
-/** True when removing the item leaves a step of the scenario with nothing to play. */
-export function dependsOn(sc: Scenario, uri: string): boolean {
-  return playSteps(sc).filter((s) => startsMusic(s) && s.scheduleId === undefined).some((s) => {
-    const items = stepMedia(s)
-    return items.length > 0 && items.every((m) => m.uri === uri)
-  })
-}
-
-/** The first thing the scenario plays, used for its cover. */
-export function coverOf(sc: Scenario): MediaRef | undefined {
-  return mediaOf(sc)[0]
-}
-
-export function mediaUrisOf(sc: Scenario): string[] {
-  return mediaOf(sc).map((m) => m.uri)
-}
-
-/** For “Play with scenario” on an item: it is started even where the scenario would toggle. Single run only. */
+/** For a Shortcut passing a link to a scenario: it is started even where the scenario would toggle. Single run only. */
 export function startingMedia(sc: Scenario, media: MediaRef): Scenario {
   const chosen = withMedia(sc, media)
   return { ...chosen, steps: chosen.steps.map((s) => (s.type === "play" && (s.action === "toggle" || s.action === "magic") ? { ...s, action: "play" as const } : s)) }

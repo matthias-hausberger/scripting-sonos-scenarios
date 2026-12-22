@@ -1,6 +1,6 @@
 import { Intent, Script } from "scripting"
 import { afterPlay } from "./lib/liveactivityStart"
-import { handleCommand } from "./lib/play"
+import { handleCommand, stripComments } from "./lib/play"
 import { errorMessage, logger } from "./lib/log"
 import * as spotify from "./lib/spotify"
 import { getState, init, saveMedia } from "./lib/store"
@@ -25,8 +25,8 @@ async function openShared(text: string): Promise<string | null> {
   return getState().library.some((m) => m.uri === ref.uri) ? `“${ref.name}” is in your library` : `“${ref.name}” was not saved`
 }
 
-// Shortcuts / share sheet entry. Input is a scenario name, "list", JSON like
-// {"action":"play","scenario":"Kids"}, or a shared Spotify link.
+// Shortcuts / share sheet entry. Input is a scenario id, "list", JSON like {"action":"play","speakers":["Kids"]}
+// (optionally after a /* comment */), or a shared Spotify link.
 async function run() {
   init(spotify.isConnected())
   const shared = [...(Intent.urlsParameter ?? []), ...(Intent.textsParameter ?? [])].join("\n")
@@ -52,7 +52,7 @@ async function run() {
     }
 
     // A JSON command may contain a Spotify link, so it is checked before shared links.
-    const command = [paramText, shared].map((t) => t.trim()).find((t) => t.startsWith("{"))
+    const command = [paramText, shared].map(stripComments).find((t) => t.startsWith("{"))
     if (!command) {
       for (const text of [shared, paramText]) {
         const opened = text ? await openShared(text) : null

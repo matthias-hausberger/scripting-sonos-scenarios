@@ -315,6 +315,13 @@ export function parseMediaInput(input: string): string | null {
 
 const SHORT_LINK = /https?:\/\/(?:spotify\.link|spoti\.fi)\/[A-Za-z0-9]+/
 
+/** True when the text holds a whole Spotify link or URI (not a bare ID or a half-typed one), so it can be used right away. */
+export function looksLikeMediaLink(input: string): boolean {
+  const uri = parseMediaInput(input)
+  if (uri) return uri.split(":")[2].length === 22 && !/^[A-Za-z0-9]{22}$/.test(input.trim())
+  return /https?:\/\/(?:spotify\.link|spoti\.fi)\/[A-Za-z0-9]{8,}/.test(input)
+}
+
 /** Like parseMediaInput, but also follows spotify.link / spoti.fi short links. */
 export async function resolveMediaInput(input: string): Promise<string | null> {
   const direct = parseMediaInput(input)

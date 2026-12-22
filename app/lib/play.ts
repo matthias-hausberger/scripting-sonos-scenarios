@@ -4,7 +4,7 @@ import { errorMessage, logger } from "./log"
 import { enqueue } from "./queue"
 import * as sonos from "./sonos"
 import * as spotify from "./spotify"
-import { findScenario, getState, markPlayed, markScenarioRun, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
+import { findScenario, getState, markPlayed, markScheduleUse, saveMedia, setLastCoordinator, setLastPaused, setSpeakers, speakerName, updateSettings } from "./store"
 import { GroupTarget, MediaRef, NowPlaying, PlayStep, PlayStrategy, Scenario, SonosSpeaker, SpeakerVolume, SpotifyOnSonos, Step, VolumeStep } from "./types"
 
 const log = logger("play")
@@ -210,7 +210,6 @@ async function runScenarioSteps(scenario: Scenario, opts: PlayOptions): Promise<
       throw new Error(`Step ${i + 1} of ${scenario.steps.length} (${step.type}): ${errorMessage(e)}`)
     }
   }
-  markScenarioRun(scenario.id)
   return messages.join("; ")
 }
 
@@ -511,12 +510,36 @@ function scheduledNow(cmd: Record<string, any>) {
   return { entry, link: hasMedia(cmd) ? pickLink(cmd.media) : pickLink(entry?.media) }
 }
 
+/** A schedule by id or name. */
+function findSchedule(idOrName: unknown) {
+  const key = String(idOrName).trim().toLowerCase()
+  const all = getState().schedules
+  return all.find((x) => x.id.toLowerCase() === key) ?? all.find((x) => x.name.toLowerCase() === key)
+}
+
+/** The shortcut that sent `cmd`: its "shortcut" id, or for configs made before ids existed a fingerprint of the config. */
+function shortcutKey(cmd: Record<string, any>): string {
+  if (typeof cmd.shortcut === "string" && cmd.shortcut.trim()) return cmd.shortcut.trim()
+  const { playNow, ...config } = cmd
+  const text = JSON.stringify(config)
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return `config-${(h >>> 0).toString(36)}`
+}
+
+/** Counts the run for the schedules the command plays, so the app can show how many shortcuts use a schedule. */
+function noteScheduleUse(cmd: Record<string, any>, action: string) {
+  if (!["play", "toggle", "magic"].includes(action) || hasMedia(cmd)) return
+  const scenario = hasLink(cmd.globalSchedule) ? undefined : lookupScenario(cmd)
+  const ids = hasLink(cmd.globalSchedule) ? [findSchedule(cmd.globalSchedule)?.id] : scenario ? playSteps(scenario).filter(startsMusic).map((s) => s.scheduleId) : []
+  markScheduleUse([...new Set(ids.filter((id): id is string => !!id))], shortcutKey(cmd))
+}
+
 /** The fields of a step that uses the global schedule a command names (id or name) as "globalSchedule". */
 function globalScheduleFromCommand(cmd: Record<string, any>): Partial<PlayStep> {
   if (!hasLink(cmd.globalSchedule) || hasMedia(cmd)) return {}
-  const key = String(cmd.globalSchedule).trim().toLowerCase()
   const all = getState().schedules
-  const found = all.find((x) => x.id.toLowerCase() === key) ?? all.find((x) => x.name.toLowerCase() === key)
+  const found = findSchedule(cmd.globalSchedule)
   if (!found) throw new Error(`No schedule “${cmd.globalSchedule}”. Available: ${all.map((x) => x.name).join(", ") || "none"}`)
   return { scheduleId: found.id, bySchedule: true, schedule: found.entries }
 }
@@ -828,12 +851,27 @@ function lookupScenario(cmd: Record<string, any>) {
   return id ? findScenario(id) : undefined
 }
 
-/** Handles the input a Shortcut passes: a scenario id, "list", or a JSON command. */
+/** Drops the comment (`/* … */` or `//` lines) a Shortcut config starts with. */
+export function stripComments(input: string): string {
+  let text = input.trim()
+  for (;;) {
+    if (text.startsWith("/*")) {
+      const end = text.indexOf("*/")
+      if (end < 0) return text
+      text = text.slice(end + 2).trim()
+    } else if (text.startsWith("//")) {
+      const end = text.indexOf("\n")
+      text = end < 0 ? "" : text.slice(end + 1).trim()
+    } else return text
+  }
+}
+
+/** Handles the input a Shortcut passes: a scenario id, "list", or a JSON command (optionally after a comment). */
 export async function handleCommand(input: unknown): Promise<{ ok: boolean; message: string; data?: unknown; played?: boolean; skipped?: boolean }> {
   const s = getState()
   let cmd: Record<string, any>
   if (typeof input === "string") {
-    const text = input.trim()
+    const text = stripComments(input)
     if (text.startsWith("{")) {
       try {
         cmd = JSON.parse(text)
@@ -858,6 +896,7 @@ export async function handleCommand(input: unknown): Promise<{ ok: boolean; mess
   const playNow = Array.isArray(cmd.playNow) ? cmd.playNow.some(hasLink) : hasLink(cmd.playNow)
   if (playNow) cmd = { ...cmd, media: cmd.playNow, keepCurrent: false }
   let action = String(cmd.action ?? (cmd.id || cmd.scenario || cmd.media ? "play" : "list")).toLowerCase()
+  noteScheduleUse(cmd, action)
   if (action === "list") {
     const list = s.scenarios.map((sc) => ({ id: sc.id, name: sc.name }))
     return { ok: true, message: JSON.stringify(list), data: list }

@@ -3,7 +3,6 @@ import {
   WidgetExpandIntent,
   WidgetNextIntent,
   WidgetPreviousIntent,
-  WidgetPlayScenarioIntent,
   WidgetSpeakerVolumeIntent,
   WidgetToggleIntent,
   WidgetVolumeDownIntent,
@@ -12,10 +11,10 @@ import {
 import { expireLiveActivity, idleDeadline, nowPlayingURL, volumeSummary } from "./lib/liveactivity"
 import { cacheNowPlaying, isExpanded, pendingNowPlaying, readCachedNowPlaying } from "./lib/nowplaying"
 import { WIDGET_VOLUME_STEP, getNowPlaying } from "./lib/play"
-import { RunState, queueBusy, runState } from "./lib/queue"
+import { queueBusy } from "./lib/queue"
 import * as spotify from "./lib/spotify"
-import { init, getState } from "./lib/store"
-import { NowPlaying, Scenario } from "./lib/types"
+import { init } from "./lib/store"
+import { NowPlaying } from "./lib/types"
 
 const isPlaying = (np: NowPlaying) => np.state === "PLAYING" || np.state === "TRANSITIONING"
 
@@ -163,44 +162,6 @@ function Speakers({ np, height, spacing }: { np: NowPlaying; height: number; spa
   )
 }
 
-const RUN_LOOK: Record<RunState, { icon: string; tint: Color; label?: string }> = {
-  waiting: { icon: "clock.fill", tint: "systemGray", label: "Waiting…" },
-  running: { icon: "hourglass", tint: "systemBlue", label: "Running…" },
-  ok: { icon: "checkmark.circle.fill", tint: "systemGreen" },
-  failed: { icon: "exclamationmark.triangle.fill", tint: "systemOrange" },
-}
-
-/** A toggle, because iOS switches it on as soon as it is tapped, before the script runs. */
-function ScenarioButton({ sc }: { sc: Scenario }) {
-  const run = runState(sc.id)
-  const look = run ? RUN_LOOK[run.state] : null
-  return (
-    <Toggle value={!!run} intent={WidgetPlayScenarioIntent({ id: sc.id })} toggleStyle="button" buttonBorderShape={{ roundedRectangleRadius: 14 }} tint={look?.tint ?? "systemGreen"}>
-      <HStack spacing={8} frame={{ maxWidth: "infinity", minHeight: 30 - TOGGLE_PADDING.height, maxHeight: 90 - TOGGLE_PADDING.height, alignment: "leading" }}>
-        <Image systemName={look?.icon ?? "play.circle.fill"} foregroundStyle="white" font={22} />
-        <VStack alignment="leading" spacing={0}>
-          <Text font="subheadline" fontWeight="semibold" foregroundStyle="white" lineLimit={look?.label ? 1 : 2} minScaleFactor={0.8}>{sc.name}</Text>
-          {look?.label ? <Text font="caption2" foregroundStyle="white" lineLimit={1}>{look.label}</Text> : null}
-        </VStack>
-      </HStack>
-    </Toggle>
-  )
-}
-
-function ScenarioGrid({ list, columns }: { list: Scenario[]; columns: number }) {
-  const rows: Scenario[][] = []
-  for (let i = 0; i < list.length; i += columns) rows.push(list.slice(i, i + columns))
-  return (
-    <VStack spacing={6}>
-      {rows.map((row, i) => (
-        <HStack key={String(i)} spacing={6}>
-          {row.map((sc) => <ScenarioButton key={sc.id} sc={sc} />)}
-        </HStack>
-      ))}
-    </VStack>
-  )
-}
-
 /** Only looks like a button: a tap outside the real buttons opens the app anyway, and small widgets allow no links. */
 function OpenApp() {
   return (
@@ -223,15 +184,8 @@ function Empty({ text }: { text: string }) {
 async function run() {
   init(spotify.isConnected())
   const family = Widget.family
-  const scenarios = getState().scenarios
-  const param = Widget.parameter.trim()
-  const wantScenarios = param.toLowerCase() === "scenarios"
-  const single = scenarios.find((sc) => sc.id === param || sc.name.toLowerCase() === param.toLowerCase())
-  const visible = scenarios.filter((sc) => sc.showInWidgets !== false).sort((a, b) => a.name.localeCompare(b.name))
-  const np = wantScenarios || single ? null : await loadNowPlaying()
-  // Soon enough that the state of a scenario button does not linger.
-  const ends = scenarios.map((sc) => runState(sc.id)?.until).filter((t): t is number => !!t)
-  const next = queueBusy() ? Date.now() + 15_000 : ends.length ? Math.min(...ends) : Date.now() + 2 * 60 * 1000
+  const np = await loadNowPlaying()
+  const next = queueBusy() ? Date.now() + 15_000 : Date.now() + 2 * 60 * 1000
   const deadline = idleDeadline()
   const reload = { policy: "after" as const, date: new Date(deadline && deadline > Date.now() ? Math.min(next, deadline) : next) }
 
@@ -253,22 +207,13 @@ async function run() {
         </HStack>
       </VStack>
     ) : (
-      <Text font="caption">{visible[0] ? visible[0].name : "Nothing playing"}</Text>
+      <Text font="caption">Nothing playing</Text>
     )
   } else {
-    const columns = family === "systemSmall" ? 1 : family === "systemExtraLarge" ? 4 : 2
-    const maxScenarios = family === "systemSmall" ? 3 : family === "systemMedium" ? 6 : family === "systemExtraLarge" ? 20 : 10
-    // Only widgets taller than a third of the screen show scenarios below the player.
-    const belowPlayer = visible.slice(0, 8)
-    const list = single ? [single] : visible.slice(0, maxScenarios)
     // Speakers can be listed only if all of them fit.
     const maxSpeakers = family === "systemSmall" ? 0 : family === "systemMedium" ? 3 : 5
     const expandable = !!np && np.members.length > 1 && np.members.length <= maxSpeakers
     const expanded = expandable && isExpanded(np!)
-    // The large widget has room for the button as long as the speakers or scenarios leave some.
-    const openBelowPlayer = expanded ? np!.members.length <= 4 : belowPlayer.length <= 6
-    const rows = Math.ceil(list.length / columns)
-    const openBelowList = family === "systemSmall" || rows <= (family === "systemMedium" ? 2 : 4)
     if (np && family === "systemSmall") {
       content = (
         <VStack alignment="leading" spacing={8} padding={{ horizontal: 10, vertical: 8 }}>
@@ -300,34 +245,17 @@ async function run() {
           <Room np={np} withVolume expandable={expandable} full={!expanded} />
           <Controls np={np} withVolume height={expanded ? 44 : 50} />
           {expanded ? <Speakers np={np} height={44} spacing={3} /> : null}
-          {!expanded && belowPlayer.length ? <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text> : null}
-          {!expanded && belowPlayer.length ? (
-            <VStack frame={{ maxHeight: "infinity", alignment: "top" }}>
-              <ScenarioGrid list={belowPlayer} columns={columns} />
-            </VStack>
-          ) : (
-            <Spacer />
-          )}
-          {openBelowPlayer ? <OpenApp /> : null}
-        </VStack>
-      )
-    } else if (list.length === 0) {
-      content = (
-        <VStack padding={family === "systemSmall" ? 10 : 12}>
-          <VStack frame={{ maxHeight: "infinity" }}>
-            <Empty text={scenarios.length ? "No scenario is visible in widgets" : "Create a scenario in Sonos Scenarios"} />
-          </VStack>
-          <OpenApp />
+          <Spacer />
+          {!expanded || np.members.length <= 4 ? <OpenApp /> : null}
         </VStack>
       )
     } else {
       content = (
-        <VStack alignment="leading" spacing={8} padding={family === "systemSmall" ? 10 : 12} frame={{ maxHeight: "infinity", alignment: "top" }}>
-          {family === "systemSmall" ? null : <Text font="caption" foregroundStyle="secondaryLabel">Scenarios</Text>}
-          <VStack frame={{ maxHeight: "infinity", alignment: "top" }}>
-            <ScenarioGrid list={list} columns={columns} />
+        <VStack padding={family === "systemSmall" ? 10 : 12}>
+          <VStack frame={{ maxHeight: "infinity" }}>
+            <Empty text="Nothing is playing" />
           </VStack>
-          {openBelowList ? <OpenApp /> : null}
+          <OpenApp />
         </VStack>
       )
     }

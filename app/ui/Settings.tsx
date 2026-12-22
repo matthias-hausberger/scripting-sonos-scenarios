@@ -6,11 +6,10 @@ import { bundleAll, saveBundleFile, shareLink } from "../lib/share"
 import { BusyRow, presentSheet, useBusy, useToast } from "./common"
 import { DebugScreen } from "./DebugScreen"
 import { DiagnosticsScreen } from "./Diagnostics"
-import { openGuide } from "./Guide"
+import { openGuide, openHomeScreenGuide } from "./Guide"
 import { importFromText } from "./ImportScreen"
 import { SpeakersScreen } from "./SpeakersScreen"
 import { SpotifyOnSonosScreen } from "./SpotifyOnSonosScreen"
-import { SpotifySettings } from "./SpotifySettings"
 
 export function openSettings(): Promise<void> {
   return presentSheet<void>(<Settings />) as Promise<void>
@@ -50,20 +49,8 @@ function Settings() {
         </NavigationLink>
       </Section>
 
-      <Section
-        header={<Text>Spotify (optional)</Text>}
-        footer={<Text>A login lets you search Spotify and pick from your own playlists. Playing on Sonos works without it.</Text>}
-      >
-        <NavigationLink destination={<SpotifySettings />}>
-          <Row icon="person.crop.circle" title="Spotify login" detail={s.spotifyConnected ? "Connected" : "Not connected"} />
-        </NavigationLink>
-        {s.spotifyConnected ? (
-          <Toggle
-            title="Use Spotify Connect if Sonos fails"
-            value={!!s.settings.spotifyConnectFallback}
-            onChanged={(v: boolean) => updateSettings({ spotifyConnectFallback: v })}
-          />
-        ) : null}
+      <Section footer={<Text>Opens Sonos Scenarios from its own icon, through a shortcut.</Text>}>
+        <Button title="Add Sonos Scenarios to Home Screen" systemImage="apps.iphone.badge.plus" action={() => openHomeScreenGuide()} />
       </Section>
 
       <Section
@@ -95,7 +82,7 @@ function Settings() {
         />
       </Section>
 
-      <Section header={<Text>Share and import</Text>} footer={<Text>Importing a newer version of a scenario updates it instead of adding a copy.</Text>}>
+      <Section header={<Text>Share and import</Text>} footer={<Text>Shares your library and schedules. Importing a newer version of a schedule updates it instead of adding a copy.</Text>}>
         <BusyRow text={busy} />
         <Menu title="Share my setup" systemImage="square.and.arrow.up">
           <Button title="As link" systemImage="link" action={() => ShareSheet.present([shareLink(bundleAll())])} />

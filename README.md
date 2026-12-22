@@ -38,7 +38,7 @@ Releases are built from a tag such as `v1.0.0` (see `.github/workflows/release.y
 | Add to the library | Share from the Spotify app or paste a link (playlist, album or song); the name comes from the public oEmbed endpoint | – |
 | Search and list playlists (optional) | Spotify Web API (`/me/playlists`, `/search`) | Your own Spotify developer app (Client ID) |
 
-Playback through the Sonos queue needs **no Spotify developer app and no token**. The Web API is used only for searching and for the Connect fallback.
+Playback through the Sonos queue needs **no Spotify developer app and no token**. The Web API is used only for searching and for the Connect fallback. The Spotify login is hidden in Settings for now (untested); `ui/SpotifySettings.tsx` still contains it.
 
 ### Research notes (Nov 2026)
 
@@ -60,7 +60,7 @@ Deployment to other phones comes later. For now the script is loaded from this r
 1. **Mac:** `pnpm install` once, then start the dev server: in Paseo, start the workspace script **dev**, or run `pnpm dev`. It mirrors `app/` into `.scripting-dev/` (git-ignored), keeps it in sync on every save, and prints the server addresses and a QR code.
 2. **iPhone:** open Scripting and connect to the dev server. Pick the Mac from the list (Bonjour), or scan the QR code / enter an address from the `pnpm dev` output. Bonjour does not cross VPNs such as Tailscale; enter the address manually in that case.
 3. **Mac, first time only:** `pnpm phone:create` creates the script “[DEV] Sonos Scenarios” on the phone from this repo (no AirDrop needed). The development copy has its own name and its own data, so it sits next to an installed “Sonos Scenarios”; to bring your setup over, use Settings → *Share my setup* there and import it here. Do not create an empty script with that name in the app yourself: sync works both ways, and an empty app-side copy can overwrite files.
-4. **iPhone:** run **[DEV] Sonos Scenarios**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), create a **scenario** (steps such as “play this on these speakers”). Settings → *Help and diagnostics* → *Help* explains sharing from Spotify and Shortcuts/NFC. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Help and diagnostics* → *Spotify on Sonos* shows and overrides them.
+4. **iPhone:** run **[DEV] Sonos Scenarios**. Home guides you with prompts: tap *Find speakers* (allow **Local Network** access when iOS asks; otherwise iOS Settings → Privacy & Security → Local Network → Scripting), add a playlist (*Add from Spotify*), then Shortcuts tab → **Configure shortcut**. Settings → *Help and diagnostics* → *Help* explains sharing from Spotify and Shortcuts/NFC; Settings → *Add Sonos Scenarios to Home Screen* shows how to get an app icon through a shortcut. The Spotify account values Sonos needs (`sid`, `sn`) are detected automatically on the first play; Settings → *Help and diagnostics* → *Spotify on Sonos* shows and overrides them.
 5. **Iterate:** edit files in `app/` and they sync to the phone automatically. `pnpm phone:run` runs the script and streams its logs to the terminal, `pnpm phone:status` shows the connection, and `pnpm phone:attach` re-selects the script as the debug script after reconnecting. `pnpm typecheck` uses the declarations the App writes into the workspace; they are copied to `dts/` once the phone has connected.
 
 If the phone reconnects with an older copy and overwrites the workspace, run `pnpm sync` (or save any file). The port defaults to 4400; set `SCRIPTING_PORT` to change it.
@@ -71,51 +71,75 @@ If the phone reconnects with an older copy and overwrites the workspace, run `pn
 
 ## Concepts
 
-- **Library:** saved Spotify playlists, albums and songs (Home tab), the last played first. Home shows 10 per shelf (scenarios: last run or saved first); a shelf title opens the full, searchable list.
-- **Global schedule:** a named list of music by time of day (Scenarios tab → *Global Schedules*), shared by any number of scenarios. A play, toggle or magic step can use one instead of a single item; changing it applies to all of them. Each time can hold one item or several (one is chosen at random each time). Entries may fix shuffle and loop, otherwise the step decides. Shared scenarios take their schedules along. In Shortcut JSON, `"globalSchedule":"<name or id>"` replaces `"media"`.
-- **Scenario:** a named list of **steps** that run in order. Only scenarios are started by Shortcuts, NFC tags and the widget. Step types:
-  - *Play*: **Play**, **Pause** or **Toggle** (pause when the target is playing, otherwise start). Only one step per scenario may play or toggle; pause steps are unlimited.
+- **Library:** saved Spotify playlists, albums and songs (Home tab, *+* in the toolbar or *Add from Spotify* to add), the last played first. *Add from Spotify* shows in two steps with screenshots how to copy the link in Spotify (share button → *Copy link*) and paste it: with *Paste link from Spotify*, or into the field, which uses a complete Spotify link as soon as it is pasted (no need to tap *Use link*). Home shows 10 per shelf; a shelf title opens the full, searchable list.
+- **Schedule:** what a shortcut plays (Shortcuts tab → *Schedules*: the 5 most used, by runs in the last 30 days, and *Show all* when there are more). With one time it shows **Always** and plays the same all day. *Play something else from a certain time* adds a time: the first then reads “Before 18:00”, the new one “From 18:00”, and both pickers move the same boundary; more times show as “12:00 – 18:00”. With more than one time the editor explains this at the top and says what the schedule would play right now; with one, the button’s note explains what adding a time does. Each time holds one item or several (one is picked at random each time) and says whether it shuffles and loops; shortcuts made in the flow carry no shuffle or loop of their own. Deleting a schedule asks first: shortcuts that use it stop playing music until they are configured again. Every shortcut that plays music uses a schedule (in its JSON `"globalSchedule":"<id>"`), so changing a schedule changes all of them without touching the shortcuts. Schedules made before with a first time later than 00:00 keep working as before: the last time then also covers the night (“From 22:00 until 06:00”).
+- **Shortcut:** one action, configured step by step under Shortcuts tab → **Configure shortcut** (see [Shortcuts and NFC](#shortcuts-and-nfc)). Actions:
+  - **Play**, **Play or pause** (toggle: pause when the target is playing, otherwise start) and **Pause**.
     - *Where*: chosen speakers (first = leader, volume per speaker or “keep”), whatever is playing now, or all speakers that are playing (pause and toggle). With nothing playing, what was paused last is started again.
-    - *What*: the chosen music. With *Continue current music if there is any* (off by default), music the speakers still have loaded, for example paused earlier, resumes instead; the chosen music, then optional, only starts when there is nothing to resume.
-    - *Source* (also for Magic): a **specific item** (one item, or several picked at random each time, with shuffle and loop), or **by time of day**: each entry applies from its hour until the next (before the first one the latest applies), and may have one item or several (picked at random each time). The times are either the scenario’s own or, via *Choose global schedule*, a global schedule.
-    - For chosen speakers, *when it starts* (play, toggle): “Pause other speakers” pauses everything not selected and takes it out of the group.
+    - *What*: a new schedule, or one set up before for other shortcuts. Under *Advanced options*: *Continue current music if there is any* (music the speakers still have loaded, for example paused earlier, resumes instead; the schedule only starts when there is nothing to resume, and may then be left out) and, for chosen speakers, *Pause other speakers* (pauses everything not selected and takes it out of the group).
     - For chosen speakers, *when it pauses* (pause, toggle): “Pause the whole group” (on by default) pauses every speaker of the group a chosen speaker plays in. Off, only the chosen speakers go silent: they leave the group and the others keep playing. Starting again does not put them back into that group.
-  - *Magic* (the fourth action of the Play step): one button for one or more chosen speakers. It also counts as the scenario’s playing step.
+  - **Magic**: one button for one or more chosen speakers.
 
     | Situation | Result |
     | --- | --- |
     | All chosen speakers play | They go silent (they leave a shared group; the others keep playing) |
     | Some of them play | The silent ones join that music |
     | Only other speakers play | The chosen speakers join that music |
-    | Nothing plays | The item starts, also right after a pause |
+    | Nothing plays | The schedule starts, also right after a pause |
 
-    The music source is the same as above. Options: *Join music playing elsewhere* (on; off, the speakers start their own music) and *Pause the whole group* (off).
-  - *Add speaker to a group*: the speaker plays what the group plays, optionally at a set volume.
-  - *Remove speaker from its group*.
-  - *Set or change volume*: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
+    Options: *Join music playing elsewhere* (on; off, the speakers start their own music) and *Pause the whole group* (off).
+  - **Add a speaker to a group**: the speaker plays what the group plays, optionally at a set volume.
+  - **Remove a speaker from its group**.
+  - **Change the volume**: set 0–100 or change by ±N. *Where*: chosen speakers (each with its own value), the group that is playing, or all speakers that are playing.
+- **Scenarios (old):** named lists of steps from earlier versions. They are no longer shown, shared or offered in the widget, but stay stored and keep working from the Shortcuts that start them by id. The Shortcuts tab says “Scenarios have moved to iOS Shortcuts” while any exist. Removing a library item leaves them alone: their steps keep their own copy of the item.
 
   *Add speaker to a group* joins whatever is playing, or the group another speaker is in at that moment. “Whatever is playing now” is found by scanning all speakers, so it also works when the music was started in the Sonos or Spotify app.
 
-A **song** started on speakers that are playing from their queue is inserted after the current track and played at once; the queue then continues, with its shuffle and repeat setting unchanged. Otherwise (nothing plays, radio, TV, Spotify Connect, or a scenario’s own song on a speaker that follows a leader not chosen) it replaces the queue.
+A **song** started on speakers that are playing from their queue is inserted after the current track and played at once; the queue then continues, with its shuffle and repeat setting unchanged. Otherwise (nothing plays, radio, TV, Spotify Connect, or a shortcut’s own song on a speaker that follows a leader not chosen) it replaces the queue.
 
-**One scenario at a time:** scenarios started from the app, widget or Shortcuts run one after another. Starting one that is already waiting or running, or finished less than 5 seconds ago, does nothing.
+**One scenario at a time:** old scenarios started from Shortcuts run one after another. Starting one that is already waiting or running, or finished less than 5 seconds ago, does nothing.
 
-When you **pick something** (share screen, *Play with scenario*, or a link passed by a Shortcut) and a chosen speaker is playing, its whole group gets it, including speakers you did not choose. Otherwise it plays on exactly the chosen speakers. A scenario run without a link keeps its configured speakers.
+When you **pick something** (share screen, or a link passed by a Shortcut) and a chosen speaker is playing, its whole group gets it, including speakers you did not choose. Otherwise it plays on exactly the chosen speakers. A scenario run without a link keeps its configured speakers.
 
-Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same screen: shuffle, loop, speakers (the first playing speaker or group is preselected) and play. *Play with scenario* lists the scenarios that play something and runs one with this item (a toggle step starts it). Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
+Opening an item on Home, or sharing a playlist, album or song from Spotify to the script, shows the same player-style screen: cover and title, a row with a large round green *Play* button between round *Shuffle* and *Loop* buttons (green when on, with a line saying what is on), then *Play on* with the speakers (the first playing speaker or group is preselected). Playing saves the item to the library; a shared item can also be saved without playing it. The speaker selection (also used by the play step) lists the currently playing speakers and groups first, then all speakers to combine freely.
 
-The **Now playing** block at the bottom of the Home tab shows one card per playing speaker or group, each with its own controls: play/pause, next, and volume ±1 per speaker, with haptic feedback. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
+The **Now playing** block at the top of the Home tab shows one card per playing speaker or group, each with its own controls: play/pause, next, and volume ±1 per speaker, with haptic feedback. The optional Live Activity (Settings → Live Activity) shows the same buttons on the Lock Screen and Dynamic Island.
 
 ## Shortcuts and NFC
 
-Without a scenario: Scenarios tab → **Create iOS Shortcut directly**, define one action (any step type), copy the config and open the shortcut.
+Shortcuts tab → **Configure shortcut** walks through up to six screens. Each is pushed like any iOS screen (back button and swipe back work); there is no close button, going back to the first screen leads to *Cancel*. Swiping the sheet down cannot be stopped in Scripting, so it closes and then asks “Close this shortcut?”: *Keep going* reopens it on the same screen with everything chosen so far. On the first and last screen it closes without asking. Nothing is chosen in advance: no trigger, action or speaker is preselected (only speakers chosen on an item’s screen are carried over).
 
-In the app: open a scenario → **Create iOS Shortcut**. The config is copied to the clipboard; tap **Open Shortcut** (a [public iCloud shortcut](https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e)), add it, and paste when it asks for the config. Or tap *Copy shortcut info* and build your own with **Scripting › Run Intent Script**, script *Sonos Scenarios*, pasting the info into **Texts** (the “Parameter” slot expects a file). Turn off “Open When Run” and “Show When Run” to keep the app closed. For NFC: Shortcuts → Automation → NFC → scan the tag → run the shortcut (turn off “Ask Before Running”). Inputs:
+1. **New or existing shortcut.**
+2. **When it runs** (new shortcuts only): NFC tag, at a time of day, or custom (you start it: Home Screen, Siri, Action button, your own automation).
+3. **What happens:** one of the actions above.
+4. **Which speakers**, chosen right on the screen (playing groups first, then every speaker, with a volume or “keep” each).
+5. **What music:** first a schedule set up before (the 3 most used, *Show all* for the rest), or else *Create a new schedule*; plus *Advanced options*. For volume, how much.
+6. **Set it up.** For a new shortcut, *Create shortcut* copies the config and opens a prepared iCloud shortcut for the trigger ([NFC](https://www.icloud.com/shortcuts/0399f26c035e469c88164f0a142f52ee), [time](https://www.icloud.com/shortcuts/c5c433561b9e4a94b7785f12db17cd18), [custom](https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e)); cropped screenshots (`app/assets/tutorial/`) show each step in Shortcuts: *Set Up Shortcut*, scan the tag or pick the time, *Next* on “Enabled” and “Notify”, paste the config, *Add Shortcut*, then run it once with its play button and tap *Allow* so it may run Scripting actions, and optionally rename it (long-press → *Rename*) to keep several apart. For an existing shortcut it only shows the config to paste; its comment leaves out the trigger.
+
+The config starts with a two-line comment, the trigger (for a new shortcut) and what it does, followed by the JSON. Music is named by its schedule only, since what the schedule plays can change later:
+
+```
+/*
+Sonos Scenarios – NFC tag
+Play schedule “Everyday” on Kitchen 20, Bath
+*/
+{
+  "shortcut": "k7m2qa",
+  "action": "play",
+  "speakers": [{ "uuid": "RINCON_…", "name": "Kitchen", "volume": 20 }, …],
+  "globalSchedule": "sched-…",
+  …
+}
+```
+
+`"shortcut"` is a random 6-character id made for each configured shortcut. Each time a shortcut plays a schedule, the app notes its id (configs made before ids existed are told apart by a fingerprint of their JSON). Under each schedule’s name (in the list and at the top of its editor, also when it was never used) the app shows “Used by 2 shortcuts 14 times in the last 30 days”, in the list also when it was played last; the delete warning shows the same. Only the last 30 days count (fewer right after counting started); older runs are dropped.
+
+The script skips a leading `/* … */` block or `//` lines, so configs without a comment work as before. To build your own shortcut use **Scripting › Run Intent Script**, script *Sonos Scenarios*, with the config in **Texts** (the “Parameter” slot expects a file). Turn off “Open When Run” and “Show When Run” to keep the app closed. Inputs:
 
 - JSON with the scenario **id**, which is what *Create shortcut* / *Copy shortcut info* produce: `{"action":"play","id":"sc-…"}`. The id survives renaming.
 - `{"action":"play","scenario":"<id>"}` (or just the id as text); `"shuffle"` and `"loop"` (true/false) override the scenario
 - Scenario with a different item: `{"action":"play","id":"sc-…","media":"https://open.spotify.com/album/…"}`. The link replaces what the scenario plays, for this run only, and is always started: a toggle or magic step does not pause. `"playNow"` means the same.
-- Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. With `toggle`, `media` is what starts when nothing plays; to start a link in any case, pass it as `"playNow"` instead. `action` can also be `pause` or `toggle`; with `"wholeGroup":false` they silence only the named speakers (these leave their group, the others keep playing). The play screen’s **Create iOS Shortcut** writes this config for you.
+- Without a scenario: `{"action":"play","media":"https://open.spotify.com/album/…","speakers":[{"name":"Kids","volume":15},{"name":"Bath","volume":20}],"shuffle":false,"loop":false}`. A speaker is a name or `{"name"/"uuid","volume"}`; without `volume` it stays as it is. Instead of `speakers`, `"on":"playing"` takes whatever plays (`"on":"all"` for pause and toggle). Without `media` the current music continues. With `toggle`, `media` is what starts when nothing plays; to start a link in any case, pass it as `"playNow"` instead. `action` can also be `pause` or `toggle`; with `"wholeGroup":false` they silence only the named speakers (these leave their group, the others keep playing).
 - Commands without a scenario (names are speaker names, `to` / `on` default to `playing`): `{"action":"join","speaker":"Terrace","to":"playing","volume":20}`, `{"action":"leave","speaker":"Terrace"}`, `{"action":"volume","on":"playing","change":-10}` (`"on":"all"` for everything that plays), `{"action":"volume","speakers":[{"name":"Kitchen","set":30},{"name":"Bath","set":15}]}`. The older `{"action":"volume","speaker":"all","change":-10}` still works.
 - Magic without a scenario: `{"action":"magic","speakers":["Pool Porch","Terrace"],"schedule":[{"from":6,"media":"https://open.spotify.com/playlist/…"},{"from":18,"media":["…","…"],"shuffle":true,"loop":true}]}`. `media` in an entry can be a single link or an array of links (picked at random). `shuffle` and `loop` go into each entry, or next to `speakers` as the default. Use `"media"` instead of `schedule` for always the same item (`"media"` wins when both are there). `"join":false` and `"wholeGroup":true` change the options. `"playNow":"<link>"` starts that link on the speakers instead, whatever plays; empty, magic works as usual.
 - Magic scenario with overrides, for this run only: `{"action":"play","id":"sc-…","media":"<copied link>"}`; also `speakers`, `join`, `wholeGroup`, `shuffle`, `loop`. `shuffle` and `loop` apply to every item; for single schedule entries use their start hour, e.g. `"schedule":[{"from":18,"shuffle":false}]`, which wins over the outer value. An empty `"media"` is ignored. A link is always started, without pausing: on the whole group of a chosen speaker that is playing, otherwise on exactly the chosen speakers (they do not join music elsewhere).
@@ -127,7 +151,7 @@ The script returns a text result (`Error: …` on failure). If the run in the Sh
 
 ## Status and if-then Shortcuts
 
-Scenarios tab → **Create iOS Shortcut directly** → **Get status info** writes the config and can show the current answer. For one speaker:
+Shortcuts tab → *Configure shortcut* → the small link **Advanced: status info for if-then Shortcuts** at the bottom of the first screen writes the config and can show the current answer. For one speaker:
 
 ```json
 {"name":"Pool Porch","uuid":"RINCON_…","situation":"elsewhere","state":"stopped","volume":20,
@@ -158,16 +182,20 @@ Without `"wholeGroup":false`, pausing a grouped speaker also pauses the others. 
 
 ## Widget and Live Activity
 
-Both show **where music plays** and how loud, and give you **previous, play/pause, next and volume buttons**. Tapping the widget anywhere else opens the app: on Now Playing of that group while music plays, otherwise on Home. Where there is room, the widget shows an *Open Sonos Scenarios* button for this. iOS offers no haptics there; a scenario button in the widget turns green as soon as it is tapped, shows *Waiting…* or *Running…* while the scenario is queued or running (also when started from the app or a Shortcut), then a check mark (or turns orange with a warning), and resets about 30 seconds later. iOS decides when the widget is redrawn, so a state can show up late. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
+Both show **where music plays** and how loud, and give you **previous, play/pause, next and volume buttons**. Tapping the widget anywhere else opens the app: on Now Playing of that group while music plays, otherwise on Home. Where there is room, the widget shows an *Open Sonos Scenarios* button for this. iOS decides when the widget is redrawn, so a state can show up late. They deliberately do not show the song or the cover: iOS only lets them update while the script runs, and keeping Scripting alive in the background (BackgroundKeeper) is a Scripting PRO feature, so the information would go stale.
 
-- **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it shows scenario buttons; the large widget also offers some below the playback buttons. Scenario buttons are sorted by name, and *Visible in Widgets* in the scenario editor (on by default) hides a scenario from them. The widget parameter selects the content: empty = automatic, `scenarios` = scenario buttons, or a scenario name = one button. Volume is shown as one number, the average of the group. In the medium and large widget, tapping the title of a group (up to 3 or 5 speakers) lists the speakers with their own volume buttons; the large widget shows them instead of the scenarios, the medium one instead of the playback buttons. Tapping the title again collapses it. After a tap the widget can draw from the recent state without waiting for another Sonos scan. On later refreshes it falls back to the last known state if Sonos does not answer within 4 seconds.
+- **Home Screen / Lock Screen widget** (`widget.tsx`): add Scripting’s widget and choose this script. The buttons are App Intents, so they work without opening the app, and every press targets the group the widget was drawn for. When nothing plays it says so and offers to open the app. Volume is shown as one number, the average of the group. In the medium and large widget, tapping the title of a group (up to 3 or 5 speakers) lists the speakers with their own volume buttons; the large widget shows them below the playback buttons, the medium one instead of them. Tapping the title again collapses it. After a tap the widget can draw from the recent state without waiting for another Sonos scan. On later refreshes it falls back to the last known state if Sonos does not answer within 4 seconds.
 - **Live Activity** (`live_activity.tsx`, `app_intents.tsx`): the same buttons on the Lock Screen and in the Dynamic Island. Starting it automatically when something is played from the app is off by default (Settings → *Live Activity* → *Show when music starts*); it can also be started by hand with *Start Live Activity now* below it and is refreshed after each button press. It ends once nothing has played, or Sonos has not answered, for 5 minutes. iOS runs no code on its own for this, so it goes away the next time the app is open, a button is pressed or the widget refreshes after that time, which can be much later.
 - **Volume and play/pause** (app, widget, Live Activity) show the requested state while Sonos processes the change, then reconcile with the speakers without an error message. Each volume tap the script receives sends a relative step. iOS controls when it delivers widget actions and redraws the widget.
 - **In the app**, the Now playing block on Home polls Sonos every few seconds while it is open and shows song, cover and per-speaker volume.
 
 ## Sharing between devices
 
-Scenarios and library items have globally unique ids (UUIDs) and scenarios carry an `updatedAt` stamp. A scenario can be shared as a link (`scripting://run_single/Sonos%20Scenarios?import=…`, e.g. via AirDrop or Messages) or as a JSON file; the link carries the scenario and its library items. Opening it shows an import screen that marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Settings → *Share my setup* exports everything; *Import from clipboard / file* imports. Deleting an item is not shared. Speaker ids are stable per speaker, so shared presets work on any phone in the same Sonos household.
+Library items and schedules have globally unique ids; schedules carry an `updatedAt` stamp. Settings → *Share my setup* exports the library and all schedules as a link (`scripting://run_single/Sonos%20Scenarios?import=…`, e.g. via AirDrop or Messages) or as a JSON file; *Import from clipboard / file* imports. The import screen marks every item as new, update, already there, or older than your copy, and saves only new and newer items. Scenarios are no longer exported, and scenarios in shares from older versions are skipped. Deleting an item is not shared. Speaker ids are stable per speaker, so shortcut configs work on any phone in the same Sonos household (the schedules they name must be imported there too).
+
+## Home Screen icon
+
+Settings → **Add Sonos Scenarios to Home Screen** links a [shortcut](https://www.icloud.com/shortcuts/90abc918770348a191c7976f6e02b2bf) (“Sonos Automations”) that opens the script and shows, with screenshots, how to put it on the Home Screen (ⓘ → *Add to Home Screen* → check mark). Scripting itself can then be removed from the Home Screen, but must stay installed. Optional further steps set the same shortcut up as a share-sheet action (Spotify share → swipe to *More* → *View More* → *Edit Actions* → + next to “Sonos Automations” → check mark), so sharing a Spotify item opens its play screen. Contact names and photos in these screenshots are blurred. When the app is started or resumed with a Spotify link anywhere in its query parameters (for example by a shortcut that receives a link from the share sheet and runs the script with it, or `scripting://run_single/Sonos%20Scenarios?media=<link>`), it opens the play screen for that item on top of Home. The log records what the app was started or resumed with.
 
 ## Reporting a problem
 
@@ -185,7 +213,7 @@ Debug mode is off on a new installation. **Debug** on the home screen:
 
 ## Privacy
 
-- The Spotify Client ID and tokens are stored in the iOS Keychain. Settings, library, scenarios and the log are stored in Scripting's script storage.
+- The Spotify Client ID and tokens are stored in the iOS Keychain. Settings, library, schedules, scenarios and the log are stored in Scripting's script storage.
 - Network access: Sonos speakers on the local network, `accounts.spotify.com` and `api.spotify.com`. No other servers.
 
 ## Development
@@ -200,8 +228,9 @@ app/                    the Scripting script (what gets packaged and synced)
   lib/spotify.ts        links, oEmbed, optional PKCE login and Web API
   lib/play.ts           playback, now playing, volume and Shortcut commands
   lib/log.ts            debug log
-  lib/queue.ts          runs one scenario at a time
-  ui/                   screens (Home and Scenarios tabs, global schedules, step and speaker editors, Now Playing, Settings, Guide, speakers, debug)
+  lib/queue.ts          runs one (old) scenario at a time
+  ui/                   screens (Home and Shortcuts tabs, Configure shortcut flow, schedules, speaker picker, Now Playing, Settings, Guide and tutorials, speakers, debug)
+  assets/tutorial/      cropped, highlighted screenshots (WebP) for the Shortcuts and Home Screen tutorials
 scripts/dev.mjs         pnpm dev: mirror app/ and run scripting-cli start
 scripts/cli.mjs         pnpm cli <args>: scripting-cli inside the dev workspace
 scripts/package.sh      pnpm package: build dist/Sonos Scenarios.scripting

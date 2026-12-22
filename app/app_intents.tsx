@@ -86,8 +86,6 @@ async function widgetCommand(input: Record<string, unknown>) {
   try {
     const result = await handleCommand(input)
     if (!result.ok) widgetLog.warn("Command failed", result.message)
-    // An ignored press leaves the running scenario alone and only shows its state again.
-    if (result.skipped) return Widget.reloadAll()
   } catch (e) {
     widgetLog.error("Command failed", errorMessage(e))
   }
@@ -154,10 +152,4 @@ export const WidgetSpeakerVolumeIntent = AppIntentManager.register({
   name: "SonosWidgetSpeakerVolumeIntent",
   protocol: AppIntentProtocol.AppIntent,
   perform: async ({ uuid, member, delta }: { uuid: string; member: string; delta: number }) => pressButton({ volume: delta, member }, uuid, true),
-})
-
-export const WidgetPlayScenarioIntent = AppIntentManager.register({
-  name: "SonosWidgetPlayScenarioIntent",
-  protocol: AppIntentProtocol.AppIntent,
-  perform: async ({ id }: { id: string }) => widgetCommand({ action: "play", id }),
 })

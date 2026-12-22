@@ -10,7 +10,7 @@ const QUEUE_KEY = "v2.scenarioQueue"
 const DONE_KEY = "v2.scenarioDone"
 /** The same scenario is ignored for this long after it has finished. */
 const COOLDOWN_MS = 5000
-/** How long the widget shows whether a run worked. */
+/** How long finished runs are remembered. */
 const RESULT_MS = 30_000
 const POLL_MS = 500
 /** An entry whose script was killed stops beating and is dropped after this. */
@@ -44,16 +44,6 @@ interface Done {
 function finished(): Record<string, Done> {
   const all = Storage.get<Record<string, Done>>(DONE_KEY) ?? {}
   return Object.fromEntries(Object.entries(all).filter(([, d]) => Date.now() - d.at < RESULT_MS))
-}
-
-export type RunState = "waiting" | "running" | "ok" | "failed"
-
-/** What the widget shows on a scenario button; `until` is when a result goes away. */
-export function runState(id: string): { state: RunState; until?: number } | null {
-  const entries = queue().filter((e) => e.id === id)
-  if (entries.length) return { state: entries.some((e) => e.started) ? "running" : "waiting" }
-  const done = Object.values(finished()).filter((d) => d.id === id).sort((a, b) => b.at - a.at)[0]
-  return done ? { state: done.ok ? "ok" : "failed", until: done.at + RESULT_MS } : null
 }
 
 export const queueBusy = () => queue().length > 0

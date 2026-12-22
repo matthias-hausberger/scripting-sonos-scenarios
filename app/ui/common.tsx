@@ -1,6 +1,7 @@
 import { Button, HStack, Image, Navigation, NavigationLink, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, useEffect, useState } from "scripting"
 import { errorMessage, getLog, log, subscribeLog } from "../lib/log"
 import { loadCover } from "../lib/cover"
+import { ShortcutTrigger } from "../lib/scenario"
 import { MediaKind, MediaRef } from "../lib/types"
 
 export function useToast() {
@@ -61,16 +62,11 @@ export async function copy(text: string) {
   HapticFeedback.lightImpact()
 }
 
-export const SHORTCUT_URL = "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e"
-
-/** Copies the config a Shortcut passes in and offers to open the prepared iOS Shortcut. */
-export async function offerShortcut(config: string) {
-  await copy(config)
-  if (await Dialog.confirm({
-    title: "Config copied",
-    message: "The config has been pasted to your clipboard. Open the iOS Shortcut and paste it when it asks for the config.",
-    confirmLabel: "Open Shortcut",
-  })) Safari.openURL(SHORTCUT_URL)
+/** Prepared iCloud shortcuts that ask for the config when they are added: with an NFC or time automation, or plain. */
+export const SHORTCUT_URLS: Record<ShortcutTrigger, string> = {
+  nfc: "https://www.icloud.com/shortcuts/0399f26c035e469c88164f0a142f52ee",
+  time: "https://www.icloud.com/shortcuts/c5c433561b9e4a94b7785f12db17cd18",
+  custom: "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e",
 }
 
 export function useLogVersion(): number {

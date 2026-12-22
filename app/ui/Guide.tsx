@@ -1,9 +1,17 @@
-import { Button, HStack, List, Navigation, Script, Section, Spacer, Text, VStack } from "scripting"
+import { Button, HStack, Image, List, Navigation, Path, Script, Section, Spacer, Text, VStack } from "scripting"
+import { ShortcutTrigger } from "../lib/scenario"
 import { presentSheet } from "./common"
 
 export function openGuide(): Promise<void> {
   return presentSheet<void>(<Guide />) as Promise<void>
 }
+
+export function openHomeScreenGuide(): Promise<void> {
+  return presentSheet<void>(<HomeScreenGuide />) as Promise<void>
+}
+
+/** Shortcut that only opens this script, so it can sit on the Home Screen like an app. */
+const HOME_SCREEN_SHORTCUT_URL = "https://www.icloud.com/shortcuts/90abc918770348a191c7976f6e02b2bf"
 
 function Steps({ lines }: { lines: string[] }) {
   return (
@@ -19,6 +27,109 @@ function Steps({ lines }: { lines: string[] }) {
   )
 }
 
+const shots = new Map<string, UIImage | null>()
+
+/**
+ * A cropped screenshot from app/assets/tutorial with the button to tap marked in red. Decoded before the first layout
+ * and sized by its own aspect ratio; loaded by path, the list measured it before the file was read and drew it tiny.
+ */
+export function Shot({ name }: { name: string }) {
+  if (!shots.has(name)) shots.set(name, UIImage.fromFile(Path.join(Script.directory, "assets", "tutorial", `${name}.webp`)))
+  const image = shots.get(name)
+  if (!image) return null
+  return (
+    <HStack>
+      <Spacer />
+      <Image image={image} resizable aspectRatio={{ value: image.width / image.height, contentMode: "fit" }} frame={{ maxWidth: 340 }} clipShape={{ type: "rect", cornerRadius: 12 }} />
+      <Spacer />
+    </HStack>
+  )
+}
+
+/** One numbered step of a tutorial: what to do, and the screenshots that show it. */
+function TutorialStep({ n, title, text, shots = [] }: { n: number; title: string; text?: string; shots?: string[] }) {
+  return (
+    <Section header={<Text>{`Step ${n}`}</Text>}>
+      <VStack alignment="leading" spacing={6}>
+        <Text font="headline">{title}</Text>
+        {text ? <Text font="subheadline" foregroundStyle="secondaryLabel">{text}</Text> : null}
+      </VStack>
+      {shots.map((name) => <Shot key={name} name={name} />)}
+    </Section>
+  )
+}
+
+/** What to do in the Shortcuts app after opening one of the prepared shortcuts. */
+export function ShortcutTutorial({ trigger }: { trigger: ShortcutTrigger }) {
+  const automation = trigger !== "custom"
+  let n = 1
+  return (
+    <>
+      <TutorialStep n={n++} title="Tap “Set Up Shortcut”" text="iOS shows the shortcut you just opened." shots={["1-set-up"]} />
+      {trigger === "nfc" ? (
+        <TutorialStep n={n++} title="Tap “Choose” and scan your NFC tag" text="Hold the top of your iPhone near the tag until it is recognized, then tap Next." shots={["2-nfc-choose"]} />
+      ) : null}
+      {trigger === "time" ? (
+        <TutorialStep n={n++} title="Choose the time" text="Tap the time, choose when it should run every day, then tap Next." shots={["2-time"]} />
+      ) : null}
+      {automation ? (
+        <TutorialStep n={n++} title="“Enabled” and “Notify”: tap Next" text="Leave both as they are. This sets up the automation." shots={["3-next"]} />
+      ) : null}
+      <TutorialStep n={n++} title="Paste the config and tap “Add Shortcut”" text="The config is already copied. Tap into the Text field, choose Paste, then tap Add Shortcut." shots={["4-paste"]} />
+      <TutorialStep
+        n={n++}
+        title="Run it once and tap “Allow”"
+        text={`In the Shortcuts app tap the play button of the new shortcut. iOS asks whether it may run actions from Scripting: tap Allow.${automation ? " Otherwise the automation cannot run on its own later." : ""}`}
+        shots={["5-run", "5-allow"]}
+      />
+      <TutorialStep
+        n={n++}
+        title="Optional: rename it"
+        text="With several shortcuts, a clear name keeps you organized: long-press the shortcut, tap Rename, type a name such as “Kitchen NFC” and tap Done."
+        shots={["6-rename-menu", "6-rename-dialog"]}
+      />
+    </>
+  )
+}
+
+/** How to put a shortcut that opens this app on the Home Screen. */
+function HomeScreenGuide() {
+  const dismiss = Navigation.useDismiss()
+  return (
+    <List
+      navigationTitle="Add to Home Screen"
+      navigationBarTitleDisplayMode="inline"
+      toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
+    >
+      <Section footer={<Text>A shortcut opens Sonos Scenarios directly, with its own name and icon on your Home Screen. The same shortcut can also be a button in the share sheet, to play anything from Spotify in one tap.</Text>}>
+        <Button title="Add “Sonos Automations” to Shortcuts" systemImage="plus.app" action={() => Safari.openURL(HOME_SCREEN_SHORTCUT_URL)} />
+      </Section>
+      <TutorialStep n={1} title="Add the shortcut" text="Tap the button above, then tap Add Shortcut." />
+      <TutorialStep n={2} title="Open it and tap ⓘ" text="In the Shortcuts app tap ⋯ on the new “Sonos Automations” shortcut, then tap ⓘ at the bottom." shots={["home-1-info"]} />
+      <TutorialStep n={3} title="Tap “Add to Home Screen”" shots={["home-2-add"]} />
+      <TutorialStep n={4} title="Tap the check mark" text="You can change the name and the icon first." shots={["home-3-done"]} />
+      <TutorialStep
+        n={5}
+        title="Optional: remove Scripting from the Home Screen"
+        text="Long-press the Scripting icon → Remove App → Remove from Home Screen. Do not delete the app: Sonos Scenarios and all your shortcuts run inside Scripting."
+        shots={["home-4-scripting"]}
+      />
+      <Section>
+        <VStack alignment="leading" spacing={6}>
+          <Text font="title3" fontWeight="bold">Optional: a share button for Spotify</Text>
+          <Text font="subheadline" foregroundStyle="secondaryLabel">Once set up, “Sonos Automations” appears when you share a playlist, album or song in Spotify. Tap it and the play screen opens: play it right away or save it to your library. This is a one-time setup.</Text>
+        </VStack>
+      </Section>
+      <TutorialStep n={6} title="In Spotify, tap the share button" text="Open any playlist, album or song." shots={["spotify-1-share"]} />
+      <TutorialStep n={7} title="Swipe the bottom row to the end and tap “More”" text="Swipe the row of apps to the left until “More” appears." shots={["share-1-more"]} />
+      <TutorialStep n={8} title="Tap “View More”" text="It is at the end of the row of actions." shots={["share-2-view-more"]} />
+      <TutorialStep n={9} title="Scroll down and tap “Edit Actions”" shots={["share-3-edit"]} />
+      <TutorialStep n={10} title="Tap + next to “Sonos Automations”, then the check mark" text="It is at the bottom of the list. The action now appears in the share sheet for good." shots={["share-4-add", "share-5-done"]} />
+      <TutorialStep n={11} title="From now on: share → “Sonos Automations”" text="Sonos Scenarios opens with the play screen for what you shared." shots={["share-6-use"]} />
+    </List>
+  )
+}
+
 /** Short reference: Shortcuts, widget and sharing from Spotify. */
 function Guide() {
   const dismiss = Navigation.useDismiss()
@@ -28,22 +139,29 @@ function Guide() {
       navigationBarTitleDisplayMode="inline"
       toolbar={{ confirmationAction: <Button title="Done" action={() => dismiss()} /> }}
     >
-      <Section header={<Text>Start a scenario with a Shortcut</Text>}>
+      <Section header={<Text>Control Sonos with a Shortcut</Text>} footer={<Text>The config starts with a comment that says what it does. Other inputs: “status”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>}>
         <Steps
           lines={[
-            "Open a scenario and tap Create iOS Shortcut. The config is copied to your clipboard. Without a scenario: Scenarios → Create iOS Shortcut directly.",
-            "Tap Open Shortcut and add it. When it asks for the config, paste.",
+            "Shortcuts tab → Configure shortcut. Choose a new or an existing shortcut, when it runs (NFC tag, a time of day, or yourself), what happens, which speakers and what music.",
+            "For a new shortcut tap Create shortcut and follow the steps with pictures. For an existing one, paste the config into its Text.",
           ]}
         />
-        <Text font="caption" foregroundStyle="secondaryLabel">Scenarios can also add or remove speakers and change volumes; build them with “Change groups or volume…”.</Text>
-        <Text font="caption" foregroundStyle="secondaryLabel">Other inputs: “list”, “status”, “pause”, “toggle”, “next”, “previous”, “volume_up” and “volume_down”.</Text>
         <Button title="Open Shortcuts" systemImage="arrow.up.forward.app" action={() => Safari.openURL("shortcuts://")} />
       </Section>
-      <Section header={<Text>Magic</Text>} footer={<Text>The step itself explains what it does with the options you choose.</Text>}>
+
+      <Section header={<Text>Schedules</Text>} footer={<Text>Shortcuts made before keep working as they are, including scenarios.</Text>}>
         <Steps
           lines={[
-            "Edit a scenario → Add step → Play, then set the action to Magic. Choose speakers and music (always the same, or by time of day).",
-            "Create iOS Shortcut for the scenario and use it with NFC, Siri or the Home Screen.",
+            "Every shortcut that plays music uses a schedule. With one time it always plays the same; add a time to play something else from that hour on.",
+            "Changing a schedule changes every shortcut that uses it, without touching the shortcuts.",
+          ]}
+        />
+      </Section>
+
+      <Section header={<Text>Magic</Text>} footer={<Text>The Magic step explains what it does with the options you choose.</Text>}>
+        <Steps
+          lines={[
+            "One shortcut turns chosen speakers on or off, whatever the situation: ideal for an NFC tag.",
             "To always play a copied link, add \"playNow\" with a variable to the config in your Shortcut. When it is empty, magic works as usual.",
           ]}
         />
@@ -52,7 +170,7 @@ function Guide() {
       <Section header={<Text>If-then Shortcuts</Text>} footer={<Text>Example: one button for the pool speaker. On failure the answer is a text starting with “Error:”.</Text>}>
         <Steps
           lines={[
-            "Get the config: Scenarios → Create iOS Shortcut directly → Get status info → choose the speaker.",
+            "Get the config: Shortcuts tab → Configure shortcut → Advanced: status info for if-then Shortcuts (at the bottom) → choose the speaker.",
             "In Shortcuts add Run Intent Script (Scripting) with this script and the config in Texts.",
             "Add Get Dictionary from Input, then Get Dictionary Value for “situation”.",
             "If it is “playing”: run a Pause config for the speaker with “Pause the whole group” turned off.",
@@ -68,18 +186,15 @@ function Guide() {
           lines={[
             "Long-press the Home Screen → + → Scripting → pick a size → Add.",
             `Long-press the widget → Edit Widget → Script: “${Script.name}”.`,
-            "Parameter: leave empty for the playback buttons (scenario buttons when nothing plays). Type “scenarios” to always show scenario buttons, or a scenario id or name for a single button.",
           ]}
         />
       </Section>
 
-      <Section header={<Text>Share scenarios with other phones</Text>} footer={<Text>Everything keeps its id. Importing a newer version later updates it; items you changed more recently stay.</Text>}>
+      <Section header={<Text>Share with other phones</Text>} footer={<Text>Everything keeps its id. Importing a newer version later updates it; items you changed more recently stay.</Text>}>
         <Steps
           lines={[
-            "Open a scenario → Share scenario (AirDrop, Messages). The link contains the scenario and its items.",
-            "On the other phone open the link (it asks to open Scripting) and tap Import.",
-            "Or use Share as file and, on the other phone, share the file to Scripting.",
-            "Settings → Share and import → Share my setup sends everything at once.",
+            "Settings → Share and import → Share my setup sends your library and schedules.",
+            "On the other phone open the link (it asks to open Scripting) and tap Import, or share the file to Scripting.",
           ]}
         />
       </Section>
@@ -93,7 +208,6 @@ function Guide() {
           ]}
         />
       </Section>
-
     </List>
   )
 }

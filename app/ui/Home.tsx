@@ -1,14 +1,14 @@
-import { Button, HStack, Image, List, Navigation, NavigationStack, Script, ScrollView, Section, Tab, TabView, Text, VStack, useEffect, useState } from "scripting"
+import { Button, HStack, Image, List, Navigation, NavigationStack, Script, ScrollView, Section, Spacer, Tab, TabView, Text, VStack, useEffect, useState } from "scripting"
 import { NO_SPEAKERS_HELP, scanSpeakers } from "../lib/play"
-import { byLastPlayed, byLastRun, markBootFinished, useStore } from "../lib/store"
+import { byLastPlayed, markBootFinished, useStore } from "../lib/store"
+import { logger } from "../lib/log"
 import { MediaKind, MediaRef } from "../lib/types"
 import { AddCard, MediaCard, MediaRow, Prompt, Shelf, useBusy, useToast, BusyRow } from "./common"
 import { addMedia } from "./AddMedia"
-import { openMedia } from "./MediaSheet"
+import { openLinkFrom, openMedia } from "./MediaSheet"
 import { NowPlayingSection } from "./NowPlaying"
-import { ScenarioSummary, ScenariosTab, newScenario, openScenario } from "./ScenariosTab"
+import { ScenariosTab } from "./ScenariosTab"
 import { openSettings } from "./Settings"
-import { coverOf, describeScenario } from "../lib/scenario"
 
 /** How many items each shelf on Home shows; its title opens the full list. */
 const SHELF_SIZE = 10
@@ -32,26 +32,6 @@ function LibraryList({ title, kinds }: { title: string; kinds: MediaKind[] }) {
       </Section>
       {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
       {items.map((m) => <MediaRow key={m.uri} media={m} onTap={() => openMedia(m)} />)}
-    </List>
-  )
-}
-
-function ScenarioList() {
-  const s = useStore()
-  const [query, setQuery] = useState("")
-  const search = query.trim().toLowerCase()
-  const items = byLastRun(s.scenarios).filter((sc) => `${sc.name} ${describeScenario(sc)}`.toLowerCase().includes(search))
-  return (
-    <List navigationTitle="Scenarios" navigationBarTitleDisplayMode="inline" searchable={{ value: query, onChanged: setQuery, prompt: "Search" }}>
-      <Section>
-        <Button title="Add" systemImage="plus" action={() => newScenario()} />
-      </Section>
-      {items.length === 0 ? <Text foregroundStyle="secondaryLabel">Nothing found.</Text> : null}
-      {items.map((sc) => (
-        <Button key={sc.id} action={() => openScenario(sc)}>
-          <ScenarioSummary sc={sc} />
-        </Button>
-      ))}
     </List>
   )
 }
@@ -86,11 +66,16 @@ function HomeTab() {
         toast={toast}
         toolbar={{
           topBarLeading: <Button title="Close" systemImage="xmark" action={() => Script.exit()} />,
-          topBarTrailing: <Button title="Settings" systemImage="gearshape" action={() => openSettings()} />,
+          topBarTrailing: [
+            <Button title="Add from Spotify" systemImage="plus" action={add} />,
+            <Button title="Settings" systemImage="gearshape" action={() => openSettings()} />,
+          ],
         }}
       >
         <VStack alignment="leading" spacing={26} padding={{ vertical: 8 }}>
           {busy ? <HStack padding={{ horizontal: 20 }}><BusyRow text={busy} /></HStack> : null}
+
+          <NowPlayingSection />
 
           {visible.length === 0 ? (
             <VStack padding={{ horizontal: 20 }}>
@@ -126,37 +111,40 @@ function HomeTab() {
             </Shelf>
           ) : null}
 
-          {s.scenarios.length ? (
-            <Shelf title="Scenarios" destination={<ScenarioList />}>
-              {byLastRun(s.scenarios).slice(0, SHELF_SIZE).map((sc) => (
-                <MediaCard key={sc.id} media={coverOf(sc)} icon="slider.horizontal.3" title={sc.name} subtitle={describeScenario(sc)} onTap={() => openScenario(sc)} />
-              ))}
-              <AddCard label="Add scenario" onTap={() => newScenario()} />
-            </Shelf>
-          ) : s.library.length > 0 ? (
+          {s.library.length > 0 ? (
             <VStack padding={{ horizontal: 20 }}>
-              <Prompt
-                icon="play.square.stack.fill"
-                title="Create a scenario"
-                text="A scenario plays something on speakers you choose, or changes groups and volumes. Shortcuts start scenarios."
-                primary={{ title: "New scenario", action: () => newScenario() }}
-              />
+              <Button action={add} buttonStyle="bordered" tint="systemGreen" controlSize="large">
+                <HStack spacing={8} frame={{ maxWidth: "infinity" }}>
+                  <Spacer />
+                  <Image systemName="plus.circle.fill" />
+                  <Text font="headline">Add from Spotify</Text>
+                  <Spacer />
+                </HStack>
+              </Button>
             </VStack>
           ) : null}
-
-          <NowPlayingSection />
         </VStack>
       </ScrollView>
     </NavigationStack>
   )
 }
 
-export function Home() {
+const log = logger("home")
+
+/** `params`: what the script was started with; a Spotify link in it opens its play screen. */
+export function Home({ params }: { params: Record<string, any> }) {
   const s = useStore()
   const [tab, setTab] = useState(0)
 
   useEffect(() => {
     markBootFinished()
+    // Waits for Home to finish appearing; a sheet presented during that is dropped.
+    setTimeout(() => openLinkFrom(params), 600)
+    // A share-sheet shortcut that runs the script while it is open resumes it with the link instead.
+    return Script.onResume((e) => {
+      log.info("Resumed", { queryParameters: e.queryParameters })
+      openLinkFrom(e.queryParameters)
+    })
   }, [])
 
   return (
@@ -164,7 +152,7 @@ export function Home() {
       <Tab title="Home" systemImage="house" value={0}>
         <HomeTab />
       </Tab>
-      <Tab title="Scenarios" systemImage="play.square.stack" value={1}>
+      <Tab title="Shortcuts" systemImage="square.stack.3d.up.fill" value={1}>
         <NavigationStack>
           <ScenariosTab />
         </NavigationStack>

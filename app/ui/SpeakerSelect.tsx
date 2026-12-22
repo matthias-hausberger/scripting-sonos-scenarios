@@ -1,4 +1,4 @@
-import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, Toggle, VStack, useEffect, useState } from "scripting"
+import { Button, HStack, Image, List, Navigation, Section, Slider, Spacer, Text, Toggle, VStack, VirtualNode, useEffect, useState } from "scripting"
 import { PlayingGroup, currentlyPlaying } from "../lib/play"
 import { speakerName, updateSettings, useStore } from "../lib/store"
 import { SpeakerVolume } from "../lib/types"
@@ -19,33 +19,8 @@ export function selectSpeakers(initial: SpeakerVolume[], { volumes = true } = {}
 }
 
 function SpeakerSelect({ initial, volumes }: { initial: SpeakerVolume[]; volumes: boolean }) {
-  const s = useStore()
   const dismiss = Navigation.useDismiss()
   const [members, setMembers] = useState<SpeakerVolume[]>(initial)
-  const speakers = s.speakers.filter((x) => !x.invisible)
-  const indexOf = (uuid: string) => members.findIndex((m) => m.uuid === uuid)
-  const [playing, setPlaying] = useState<PlayingGroup[]>([])
-  useEffect(() => {
-    currentlyPlaying().then(setPlaying, () => {})
-  }, [])
-
-  /** Replaces the selection with the group; volumes already set for its speakers stay. */
-  function choose(g: PlayingGroup) {
-    setMembers(g.members.map((m) => ({ uuid: m.uuid, volume: members.find((x) => x.uuid === m.uuid)?.volume ?? null })))
-  }
-
-  function toggle(uuid: string) {
-    setMembers(indexOf(uuid) >= 0 ? members.filter((m) => m.uuid !== uuid) : [...members, { uuid, volume: null }])
-  }
-
-  function setVolume(uuid: string, volume: number | null) {
-    setMembers(members.map((m) => (m.uuid === uuid ? { ...m, volume } : m)))
-  }
-
-  function makeLeader(uuid: string) {
-    const m = members.find((x) => x.uuid === uuid)
-    if (m) setMembers([m, ...members.filter((x) => x.uuid !== uuid)])
-  }
 
   function done() {
     if (members.length === 0) return void Dialog.alert({ title: "No speakers selected", message: "Select at least one speaker." })
@@ -62,8 +37,48 @@ function SpeakerSelect({ initial, volumes }: { initial: SpeakerVolume[]; volumes
         confirmationAction: <Button title="Done" action={done} />,
       }}
     >
+      <SpeakerSections members={members} onChange={setMembers} volumes={volumes} />
+    </List>
+  )
+}
+
+/**
+ * The sections of a speaker choice, for use inside a List: playing groups to take as a whole, every speaker to
+ * combine freely, and with `volumes` a volume (or “keep”) per chosen speaker. `head` goes above the first section.
+ */
+export function SpeakerSections({ members, onChange, volumes = true, head }: { members: SpeakerVolume[]; onChange: (m: SpeakerVolume[]) => void; volumes?: boolean; head?: VirtualNode }) {
+  const s = useStore()
+  const speakers = s.speakers.filter((x) => !x.invisible)
+  const indexOf = (uuid: string) => members.findIndex((m) => m.uuid === uuid)
+  const [playing, setPlaying] = useState<PlayingGroup[]>([])
+  useEffect(() => {
+    currentlyPlaying().then(setPlaying, () => {})
+  }, [])
+
+  /** Replaces the selection with the group; volumes already set for its speakers stay. */
+  function choose(g: PlayingGroup) {
+    onChange(g.members.map((m) => ({ uuid: m.uuid, volume: members.find((x) => x.uuid === m.uuid)?.volume ?? null })))
+  }
+
+  function toggle(uuid: string) {
+    onChange(indexOf(uuid) >= 0 ? members.filter((m) => m.uuid !== uuid) : [...members, { uuid, volume: null }])
+  }
+
+  function setVolume(uuid: string, volume: number | null) {
+    onChange(members.map((m) => (m.uuid === uuid ? { ...m, volume } : m)))
+  }
+
+  function makeLeader(uuid: string) {
+    const m = members.find((x) => x.uuid === uuid)
+    if (m) onChange([m, ...members.filter((x) => x.uuid !== uuid)])
+  }
+
+  const header = (text: string, first: boolean) => (first && head ? <VStack alignment="leading" spacing={8}>{head}<Text>{text}</Text></VStack> : <Text>{text}</Text>)
+
+  return (
+    <>
       {playing.length ? (
-        <Section header={<Text>Currently playing</Text>}>
+        <Section header={header("Currently playing", true)}>
           {playing.map((g) => (
             <Button key={g.members[0].uuid} action={() => choose(g)}>
               <HStack>
@@ -80,7 +95,7 @@ function SpeakerSelect({ initial, volumes }: { initial: SpeakerVolume[]; volumes
       ) : null}
 
       <Section
-        header={<Text>Speakers</Text>}
+        header={header("Speakers", playing.length === 0)}
         footer={volumes ? <Text>The first selected speaker leads the group. Long-press a selected speaker to make it the leader.</Text> : undefined}
       >
         {speakers.length === 0 ? <Text foregroundStyle="secondaryLabel">No speakers found yet. Scan for them in Settings → Speakers.</Text> : null}
@@ -124,6 +139,6 @@ function SpeakerSelect({ initial, volumes }: { initial: SpeakerVolume[]; volumes
           ))}
         </Section>
       ) : null}
-    </List>
+    </>
   )
 }

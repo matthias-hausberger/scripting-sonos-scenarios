@@ -3,9 +3,7 @@
 import { getState, speakerName } from "./store"
 import { webUrl } from "./spotify"
 import { entryMedia, playStep, startsMusic } from "./steps"
-import { MediaRef, PlayStep, PlayWhere, Schedule, ScheduleEntry, Scenario, SpeakerVolume, Step, VolumeStep } from "./types"
-
-export { coverOf, mediaUrisOf, playSteps } from "./steps"
+import { MediaRef, PlayStep, PlayWhere, Schedule, ScheduleEntry, SpeakerVolume, Step, VolumeStep } from "./types"
 
 export const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`
 
@@ -16,13 +14,26 @@ function describeMediaList(source: { media?: MediaRef; items?: MediaRef[] }): st
   return `random (${items.map((m) => `“${m.name}”`).join(", ")})`
 }
 
-function describeEntries(entries: ScheduleEntry[], defaults: { shuffle?: boolean; loop?: boolean } = {}): string {
+/** When an entry of a schedule applies. `entries` must be sorted by `from`. */
+export function entryLabel(entries: ScheduleEntry[], i: number): string {
+  if (entries.length <= 1) return "Always"
+  const start = entries[0].from
+  const from = hourLabel(entries[i].from)
+  if (i === entries.length - 1) return start === 0 ? `From ${from}` : `From ${from} until ${hourLabel(start)}`
+  const until = hourLabel(entries[i + 1].from)
+  return i === 0 && start === 0 ? `Before ${until}` : `${from} – ${until}`
+}
+
+export const sortedEntries = (entries: ScheduleEntry[]) => [...entries].sort((a, b) => a.from - b.from)
+
+function entryLines(entries: ScheduleEntry[], defaults: { shuffle?: boolean; loop?: boolean } = {}): string[] {
   const how = (e: ScheduleEntry) => `${e.shuffle ?? defaults.shuffle ? " (shuffle)" : ""}${e.loop ?? defaults.loop ? " (loop)" : ""}`
-  const sorted = [...entries].sort((a, b) => a.from - b.from)
-  return sorted.map((e) => {
-    const items = entryMedia(e)
-    return `from ${hourLabel(e.from)} ${items.length ? `${describeMediaList(e)}${how(e)}` : "nothing chosen"}`
-  }).join(", ") || "nothing chosen"
+  const sorted = sortedEntries(entries)
+  return sorted.map((e, i) => `${entryLabel(sorted, i)}: ${entryMedia(e).length ? `${describeMediaList(e)}${how(e)}` : "nothing chosen"}`)
+}
+
+function describeEntries(entries: ScheduleEntry[], defaults: { shuffle?: boolean; loop?: boolean } = {}): string {
+  return entryLines(entries, defaults).join(" · ") || "nothing chosen"
 }
 
 export const describeSchedule = (schedule: Schedule) => describeEntries(schedule.entries)
@@ -116,13 +127,6 @@ export function describeStep(step: Step): string {
   }
 }
 
-/** One line for lists. */
-export function describeScenario(sc: Scenario): string {
-  if (sc.steps.length === 0) return "No steps"
-  if (sc.steps.length === 1) return describeStep(sc.steps[0])
-  return `${sc.steps.length} steps · ${describeStep(sc.steps[0])}`
-}
-
 function mediaCommand(source: { media?: MediaRef; items?: MediaRef[] }): string | string[] | undefined {
   const items = entryMedia(source)
   if (!items.length) return undefined
@@ -137,17 +141,18 @@ function scheduleCommand(step: PlayStep) {
 }
 
 /** The step as the config a Shortcut passes in; `handleCommand` reads it back. */
-export function commandFor(step: Step): string {
+export function commandFor(step: Step): Record<string, unknown> {
   switch (step.type) {
     case "play": {
       if (step.action === "magic") {
+        // A schedule says itself whether its music shuffles and loops.
         const music = step.scheduleId !== undefined
-          ? { globalSchedule: step.scheduleId, shuffle: step.shuffle, loop: step.loop }
+          ? { globalSchedule: step.scheduleId }
           : step.bySchedule
           ? { schedule: scheduleCommand(step) }
           : { media: mediaCommand(step), shuffle: step.shuffle, loop: step.loop }
         const speakers = step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), volume: m.volume ?? undefined }))
-        return JSON.stringify({ action: "magic", speakers, ...music, join: step.join !== false, wholeGroup: step.wholeGroup !== false })
+        return { action: "magic", speakers, ...music, join: step.join !== false, wholeGroup: step.wholeGroup !== false }
       }
       const starts = startsMusic(step)
       const where =
@@ -156,36 +161,46 @@ export function commandFor(step: Step): string {
           : { on: ON_WORDS[step.where] }
       const media = mediaCommand(step)
       const what = starts && step.scheduleId !== undefined
-        ? { globalSchedule: step.scheduleId, keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
+        ? { globalSchedule: step.scheduleId, keepCurrent: step.keepCurrent || undefined }
         : starts && step.bySchedule
         ? { schedule: scheduleCommand(step), keepCurrent: step.keepCurrent || undefined }
         : starts && media
           ? { media, keepCurrent: step.keepCurrent || undefined, shuffle: step.shuffle, loop: step.loop }
           : {}
-      return JSON.stringify({ action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined, wholeGroup: step.action !== "play" && step.where === "speakers" && step.wholeGroup === false ? false : undefined })
+      return { action: step.action, ...where, ...what, pauseOthers: (starts && step.where === "speakers" && step.pauseOthers) || undefined, wholeGroup: step.action !== "play" && step.where === "speakers" && step.wholeGroup === false ? false : undefined }
     }
     case "join":
-      return JSON.stringify({ action: "join", speaker: step.speaker, to: step.target.kind === "playing" ? "playing" : step.target.uuid, volume: step.volume ?? undefined })
+      return { action: "join", speaker: step.speaker, to: step.target.kind === "playing" ? "playing" : step.target.uuid, volume: step.volume ?? undefined }
     case "leave":
-      return JSON.stringify({ action: "leave", speaker: step.speaker })
+      return { action: "leave", speaker: step.speaker }
     case "volume":
-      if (step.where !== "speakers") return JSON.stringify({ action: "volume", on: ON_WORDS[step.where], [step.mode]: step.value })
-      if (step.wholeGroup) return JSON.stringify({ action: "volume", speaker: "all", target: step.speakers[0]?.uuid, [step.mode]: step.value })
-      return JSON.stringify({ action: "volume", speakers: step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), [step.mode]: m.value })) })
+      if (step.where !== "speakers") return { action: "volume", on: ON_WORDS[step.where], [step.mode]: step.value }
+      if (step.wholeGroup) return { action: "volume", speaker: "all", target: step.speakers[0]?.uuid, [step.mode]: step.value }
+      return { action: "volume", speakers: step.speakers.map((m) => ({ uuid: m.uuid, name: speakerName(m.uuid), [step.mode]: m.value })) }
   }
 }
 
-/** `canPlay` is false when another step of the scenario already starts music. */
-export function newStep(type: Step["type"], canPlay = true): Step {
-  const s = getState()
-  const first = s.speakers.find((x) => !x.invisible)?.uuid ?? ""
+export type ShortcutTrigger = "nfc" | "time" | "custom"
+
+const TRIGGER_WORDS: Record<ShortcutTrigger, string> = { nfc: "NFC tag", time: "time of day", custom: "run by you" }
+
+/**
+ * The config to paste into a Shortcut: a two-line comment that says what it does, then the JSON command. The music is
+ * named by its schedule only, since what the schedule plays can change later. Without `trigger` the shortcut keeps its own.
+ */
+export function shortcutConfig(step: Step, shortcut: string, trigger?: ShortcutTrigger): string {
+  const comment = [`Sonos Scenarios${trigger ? ` – ${TRIGGER_WORDS[trigger]}` : ""}`, describeStep(step)]
+  return `/*\n${comment.join("\n").replace(/\*\//g, "* /")}\n*/\n${JSON.stringify({ shortcut, ...commandFor(step) }, null, 2)}`
+}
+
+export function newStep(type: Step["type"]): Step {
   switch (type) {
     case "play":
-      return playStep({ action: canPlay ? "play" : "pause", speakers: s.settings.quickSpeakers })
+      return playStep()
     case "join":
-      return { type, speaker: first, target: { kind: "playing" }, volume: null }
+      return { type, speaker: "", target: { kind: "playing" }, volume: null }
     case "leave":
-      return { type, speaker: first }
+      return { type, speaker: "" }
     case "volume":
       return { type, where: "playing", speakers: [], mode: "change", value: 5 }
   }

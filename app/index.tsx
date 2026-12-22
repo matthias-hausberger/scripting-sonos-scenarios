@@ -72,6 +72,7 @@ async function run() {
   }
 
   closeOlderInstances()
+  log.info("Started", { queryParameters: params, source: Script.invocation.source })
 
   if (typeof params.import === "string") {
     // Opened from a share link (AirDrop, Messages, QR): show what it contains, then continue to the app.
@@ -97,7 +98,7 @@ async function run() {
         Script.exit()
       }
     }, 6000)
-    await present(<Home />, true)
+    await present(<Home params={params} />, true)
   } catch (e) {
     log.error("Start failed", e)
     await Dialog.alert({ title: "Could not start", message: errorMessage(e) })
