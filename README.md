@@ -25,7 +25,7 @@ Import link:
 scripting://import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2Fmatthias-hausberger%2Fscripting-sonos-scenarios%2Freleases%2Flatest%2Fdownload%2FSonos-Scenarios.scripting%22%5D
 ```
 
-Releases are built from a tag such as `v1.0.0` (see `.github/workflows/release.yml`).
+Releases are built from a tag such as `v1.0.0` (see `.github/workflows/release.yml`). Tag only `main`, after merging: the workflow fails for a tag that is not on `main`.
 
 ## How it works
 
