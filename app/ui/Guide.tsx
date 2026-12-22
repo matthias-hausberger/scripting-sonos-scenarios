@@ -73,7 +73,10 @@ export function ShortcutTutorial({ trigger }: { trigger: ShortcutTrigger }) {
         <TutorialStep n={n++} title="Choose the time" text="Tap the time, choose when it should run every day, then tap Next." shots={["2-time"]} />
       ) : null}
       {automation ? (
-        <TutorialStep n={n++} title="“Enabled” and “Notify”: tap Next" text="Leave both as they are. This sets up the automation." shots={["3-next"]} />
+        <>
+          <TutorialStep n={n++} title="Turn “Enabled” ON, then tap Next" text="It is off at first, and an automation that is off never runs. Switch it on yourself, then tap Next." shots={["3-enabled"]} />
+          <TutorialStep n={n++} title="Turn “Notify” ON, then tap Next" text="Also off at first. Switch it on, then tap Next." shots={["3-notify"]} />
+        </>
       ) : null}
       <TutorialStep n={n++} title="Paste the config and tap “Add Shortcut”" text="The config is already copied. Tap into the Text field, choose Paste, then tap Add Shortcut." shots={["4-paste"]} />
       <TutorialStep

@@ -64,8 +64,8 @@ export async function copy(text: string) {
 
 /** Prepared iCloud shortcuts that ask for the config when they are added: with an NFC or time automation, or plain. */
 export const SHORTCUT_URLS: Record<ShortcutTrigger, string> = {
-  nfc: "https://www.icloud.com/shortcuts/0399f26c035e469c88164f0a142f52ee",
-  time: "https://www.icloud.com/shortcuts/c5c433561b9e4a94b7785f12db17cd18",
+  nfc: "https://www.icloud.com/shortcuts/7b3251adcae74b35bc898076189f15ca",
+  time: "https://www.icloud.com/shortcuts/ca46fe00865e4cc69eb2f66d8a20748a",
   custom: "https://www.icloud.com/shortcuts/fc43ee6878564ccc9ab338111152b13e",
 }
 
